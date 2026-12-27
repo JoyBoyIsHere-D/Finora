@@ -2,9 +2,12 @@ package dev.sprig
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -13,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,7 +25,7 @@ import androidx.compose.ui.unit.sp
 private fun Ledger.accountName(id: String?) = accounts.first { it.id == id }.name
 
 @Composable
-fun EntryRow(entry: Entry, data: Ledger, edit: (String) -> Unit) {
+fun EntryRow(entry: Entry, data: Ledger, edit: (String) -> Unit, showDate: Boolean = true) {
     val category = data.categories.find { it.id == entry.category }
     val description = category?.name ?: "Transfer"
     val account = data.accountName(entry.account)
@@ -29,7 +34,9 @@ fun EntryRow(entry: Entry, data: Ledger, edit: (String) -> Unit) {
     val details = listOfNotNull(
         "Pending".takeIf { entry.pending },
         "Subscription".takeIf { entry.type == EntryType.SUBSCRIPTION },
-        LocalPreferences.current.dateStyle.format(entry.date, short = true), description.takeIf { label.isNotBlank() }, route
+        LocalPreferences.current.dateStyle.format(entry.date, short = true).takeIf { showDate },
+        description.takeIf { label.isNotBlank() },
+        route
     ).joinToString(" · ")
     DetailRow(
         category?.badge() ?: Badge(Icons.Rounded.SwapHoriz, Muted),
@@ -57,27 +64,47 @@ class HistoryFilter {
     var query by mutableStateOf("")
     var account by mutableStateOf("")
     var category by mutableStateOf("")
+    var kind by mutableStateOf<Kind?>(null)
 
-    fun reset(selectedCategory: String? = null) {
+    fun reset(selectedCategory: String? = null, selectedAccount: String? = null) {
         query = ""
-        account = ""
+        account = selectedAccount.orEmpty()
         category = selectedCategory.orEmpty()
+        kind = null
     }
 
-    fun matches(entry: Entry): Boolean {
+    fun matches(entry: Entry, categoryName: String?, accountName: String?, destinationName: String?): Boolean {
         val term = query.trim()
         return (account.isEmpty() || entry.involves(account)) &&
             (category.isEmpty() || entry.category == category) &&
+            (kind == null || entry.kind == kind) &&
             (entry.note.contains(term, true) || entry.title.contains(term, true) ||
-                entry.kind.label.contains(term, true))
+                entry.kind.label.contains(term, true) || categoryName?.contains(term, true) == true ||
+                accountName?.contains(term, true) == true || destinationName?.contains(term, true) == true)
     }
 }
 
 fun LazyListScope.history(data: Ledger, summary: Summary, filter: HistoryFilter, edit: (String) -> Unit) {
-    val results = summary.entries.filter(filter::matches)
+    val categories = data.categories.associateBy { it.id }
+    val accounts = data.accounts.associateBy { it.id }
+    val results = summary.entries.filter { entry ->
+        filter.matches(
+            entry, categories[entry.category]?.name, accounts[entry.account]?.name, accounts[entry.destination]?.name
+        )
+    }
     item { Filters(data, filter, Summary(results)) }
-    items(results, key = { it.id }) { entry ->
-        Panel { EntryRow(entry, data, edit) }
+    for ((date, entries) in results.groupBy { it.date }.toSortedMap(compareByDescending { it })) {
+        item(key = "activity-day-$date") {
+            Text(
+                LocalPreferences.current.dateStyle.format(date),
+                modifier = Modifier.padding(horizontal = 6.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleSmall,
+                color = Muted
+            )
+        }
+        items(entries, key = { "activity-entry-${it.id}" }) { entry ->
+            Panel { EntryRow(entry, data, edit, showDate = false) }
+        }
     }
 }
 
@@ -86,7 +113,7 @@ private fun Filters(data: Ledger, filter: HistoryFilter, totals: Summary) = with
     Panel {
         OutlinedTextField(
             value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search titles, notes or type") }, singleLine = true,
+            placeholder = { Text("Search transactions") }, singleLine = true,
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {
                 if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear") }
@@ -94,7 +121,18 @@ private fun Filters(data: Ledger, filter: HistoryFilter, totals: Summary) = with
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Picker("Account", account, listOf("" to "All accounts") + data.accounts.map { it.id to it.name }, Modifier.weight(1f)) { account = it }
-            Picker("Category", category, listOf("" to "All categories") + data.categories.map { it.id to it.name }, Modifier.weight(1f)) { category = it }
+            CategoryPicker(category, data.categories, Modifier.weight(1f), extraOption = "" to "All categories") {
+                category = it
+            }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(selected = kind == null, onClick = { kind = null }, label = { Text("All types") })
+            Kind.entries.forEach { type ->
+                FilterChip(selected = kind == type, onClick = { kind = type }, label = { Text(type.label) })
+            }
         }
         Text("In ${displayMoney(totals.income)}   ·   Out ${displayMoney(totals.spent)}", color = Muted, fontSize = 14.sp)
         if (totals.entries.isEmpty()) Text("No matching transactions this month.", color = Muted)
@@ -102,7 +140,7 @@ private fun Filters(data: Ledger, filter: HistoryFilter, totals: Summary) = with
 }
 
 @Composable
-fun BudgetLine(name: String, budget: Budget, summary: Summary, edit: () -> Unit) {
+fun BudgetLine(name: String, budget: Budget, summary: Summary, badge: Badge? = null, edit: () -> Unit) {
     val spent = summary.spentFor(budget.scope)
     val remaining = budget.limit - spent
     val tone = if (remaining < 0) Coral else Positive
@@ -110,7 +148,8 @@ fun BudgetLine(name: String, budget: Budget, summary: Summary, edit: () -> Unit)
         Modifier.fillMaxWidth().clickable(onClick = edit).padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            badge?.let { BadgeIcon(it, compact = true) }
             Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             Text(if (remaining >= 0) "${displayMoney(remaining)} left" else "${displayMoney(-remaining)} over", color = tone, fontSize = 14.sp)
         }

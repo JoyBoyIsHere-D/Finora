@@ -17,14 +17,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
 
 @Composable
-fun RollingSpending(data: Ledger, today: LocalDate) {
-    val days = remember(data, today) { data.lastThirtyDays(today) }
-    val start = today.minusDays(29)
+fun SpendingChart(spending: DailySpending) {
+    val days = spending.totals
+    val start = spending.start
     val dates = LocalPreferences.current.dateStyle
-    var selected by remember(today) { mutableStateOf<Int?>(null) }
+    var selected by remember(start, days.size) { mutableStateOf<Int?>(null) }
     val day = selected
     val label = if (day == null) "Total spent" else dates.format(start.plusDays(day.toLong()))
     val value = displayMoney(if (day == null) days.sum() else days[day])
@@ -33,15 +32,21 @@ fun RollingSpending(data: Ledger, today: LocalDate) {
     val peak = days.max().coerceAtLeast(1L)
 
     Panel {
-        Heading("Last 30 days")
+        Heading(if (spending.endsToday) "Last 30 days" else "Daily spending")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), color = Muted, fontSize = 14.sp)
             Text(value, fontWeight = FontWeight.SemiBold, color = accent, fontSize = 19.sp)
         }
         Canvas(
             Modifier.fillMaxWidth().height(112.dp)
-                .semantics { contentDescription = "Daily spending over the last 30 days. Tap a bar for details." }
-                .pointerInput(Unit) {
+                .semantics {
+                    contentDescription = if (spending.endsToday) {
+                        "Daily spending over the last 30 days. Tap a bar for details."
+                    } else {
+                        "Daily spending for the selected month. Tap a bar for details."
+                    }
+                }
+                .pointerInput(start, days.size) {
                     detectTapGestures { point ->
                         val index = (point.x / size.width * days.size).toInt().coerceIn(days.indices)
                         selected = index.takeUnless { it == selected }
@@ -69,9 +74,10 @@ fun RollingSpending(data: Ledger, today: LocalDate) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (index in listOf(0L, 10L, 20L, 29L)) {
+            for (index in listOf(0, days.size / 3, days.size * 2 / 3, days.lastIndex)) {
                 Text(
-                    if (index == 29L) "Today" else dates.format(start.plusDays(index), short = true),
+                    if (spending.endsToday && index == days.lastIndex) "Today"
+                    else dates.format(start.plusDays(index.toLong()), short = true),
                     color = Muted, fontSize = 12.sp
                 )
             }

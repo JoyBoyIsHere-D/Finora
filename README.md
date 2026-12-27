@@ -18,7 +18,7 @@ The installable APK is at `app/build/outputs/apk/debug/app-debug.apk`. To update
 
 1. Open **Accounts**. Set the opening balance for Cash, add your other accounts and customize categories.
 2. Tap **+** to record an expense, income or transfer. Tap a transaction to edit or delete it.
-3. Swipe left for the next month or right for the previous month on **Home**, **Activity** or **Budgets**. Tap the month name to return to this month. Home shows the combined balance across all dates. The **Last 30 days** chart always ends today. Tap a bar for its daily total and tap it again for the full period.
+3. Swipe left for the next month or right for the previous month on **Home**, **Activity** or **Budgets**. Tap the month name to return to this month. Home shows the combined balance across all dates. Its daily spending chart shows the last 30 days through today for the current month and the full calendar month for a past month. Future months omit the daily chart. Tap a bar for its daily total and tap it again for the full period.
 4. Open **Budgets** to set a monthly total or category limit. Each limit applies across calendar months. The daily allowance divides the remaining budget by the days left, including today, and rounds down to whole paise. Future months use the full month. Tap a category in the spending breakdown to see its activity.
 5. Use **Settings → Save backup** to export a plain-text JSON file. **Restore backup** checks the Finora file and asks before replacing the current database. Keep the file private.
 

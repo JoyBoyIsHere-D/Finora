@@ -81,11 +81,43 @@ class LedgerTest {
             expense.copy(pending = true), expense.copy(type = EntryType.BALANCE_CORRECTION),
             expense.copy(day = day + 29), expense.copy(day = day + 29)
         )
-        val days = ledger.copy(entries = records).lastThirtyDays(LocalDate.ofEpochDay(day + 29))
+        val today = LocalDate.ofEpochDay(day + 29)
+        val chart = requireNotNull(ledger.copy(entries = records).spendingChart(YearMonth.from(today), today))
+        assertEquals(LocalDate.ofEpochDay(day), chart.start)
+        assertEquals(true, chart.endsToday)
+        val days = chart.totals
         assertEquals(30, days.size)
         assertEquals(12550L, days.first())
         assertEquals(25100L, days.last())
         assertEquals(37650L, days.sum())
+    }
+
+    @Test fun pastChartUsesTheEntireSelectedCalendarMonth() {
+        val february = YearMonth.of(2028, 2)
+        val first = february.atDay(1).toEpochDay()
+        val last = february.atEndOfMonth().toEpochDay()
+        val records = listOf(
+            expense.copy(day = first - 1),
+            expense.copy(day = first),
+            expense.copy(day = last),
+            expense.copy(day = last, pending = true),
+            expense.copy(day = last + 1)
+        )
+        val chart = requireNotNull(
+            ledger.copy(entries = records).spendingChart(february, LocalDate.of(2028, 3, 1))
+        )
+        assertEquals(february.atDay(1), chart.start)
+        assertEquals(false, chart.endsToday)
+        assertEquals(29, chart.totals.size)
+        assertEquals(12550L, chart.totals.first())
+        assertEquals(12550L, chart.totals.last())
+        assertEquals(25100L, chart.totals.sum())
+    }
+
+    @Test fun futureChartIsAbsentEvenWhenTransactionsExist() {
+        val today = LocalDate.ofEpochDay(day)
+        val updated = ledger.copy(entries = listOf(expense.copy(day = day + 1)))
+        assertNull(updated.spendingChart(month.plusMonths(1), today))
     }
 
     @Test fun backupRoundTripsIncludingTransferAndOpeningBalances() {

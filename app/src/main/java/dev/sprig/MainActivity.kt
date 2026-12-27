@@ -204,6 +204,9 @@ private fun Finora(model: TrackerModel) {
                 val month = firstMonth.plusMonths(page.toLong())
                 val summary = remember(data, month, today) { data.month(month, today) }
                 key(tab) {
+                    val spending = if (tab == Tab.HOME) {
+                        remember(data, month, today) { data.spendingChart(month, today) }
+                    } else null
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = spacing) {
                         item {
                             MonthSelector(month) { target ->
@@ -213,7 +216,7 @@ private fun Finora(model: TrackerModel) {
                         }
                         when (tab) {
                             Tab.HOME -> home(
-                                data, summary, balances.values.sum(), preferences, today,
+                                data, summary, balances.values.sum(), preferences, spending,
                                 { open(Editor.ENTRY) }, editEntry, editBudget, ::showHistory
                             )
                             Tab.HISTORY -> history(data, summary, filter, editEntry)
@@ -233,7 +236,11 @@ private fun Finora(model: TrackerModel) {
         }
         when (editor) {
             Editor.ENTRY -> EntryEditor(data, data.entries.find { it.id == editingId }, firstMonth.plusMonths(pager.currentPage.toLong()), ::close, save)
-            Editor.ACCOUNT -> AccountEditor(data, data.accounts.find { it.id == editingId }, ::close, save)
+            Editor.ACCOUNT -> AccountEditor(data, data.accounts.find { it.id == editingId }, ::close, save) { id ->
+                filter.reset(selectedAccount = id)
+                tab = Tab.HISTORY
+                close()
+            }
             Editor.CATEGORY -> CategoryEditor(data, data.categories.find { it.id == editingId }, ::close, save)
             Editor.BUDGET -> BudgetEditor(data, editingId, ::close, save)
             Editor.SETTINGS -> SettingsScreen(

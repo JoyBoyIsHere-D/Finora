@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,33 +63,41 @@ val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 val Positive: Color @Composable get() = MaterialTheme.colorScheme.secondary
 val Coral: Color @Composable get() = MaterialTheme.colorScheme.error
 
-data class Badge(val icon: ImageVector, val color: Color)
+data class Badge(val icon: ImageVector, val color: Color, val emoji: String? = null)
 val symbols = with(Icons.Rounded) {
     mapOf(
-        "food" to Badge(Restaurant, Color(0xFFE47D53)),
-        "cart" to Badge(ShoppingCart, Color(0xFF479D73)),
-        "travel" to Badge(DirectionsCar, Color(0xFF558BCD)),
-        "bag" to Badge(ShoppingBag, Color(0xFFAB78C6)),
-        "bill" to Badge(Icons.AutoMirrored.Rounded.ReceiptLong, Color(0xFFD49F33)),
-        "health" to Badge(Favorite, Color(0xFFDC6684)),
-        "home" to Badge(Home, Color(0xFF4DADA8)),
-        "fun" to Badge(SportsEsports, Color(0xFF7C7AD1)),
-        "work" to Badge(Work, Color(0xFF309E7C)),
-        "other" to Badge(Category, Color(0xFF81958B)),
-        "flight" to Badge(Flight, Color(0xFF4E93AC)),
-        "book" to Badge(School, Color(0xFFA37C54))
+        "food" to Badge(Restaurant, Color(0xFFE47D53), "🍽️"),
+        "cart" to Badge(ShoppingCart, Color(0xFF479D73), "🛒"),
+        "travel" to Badge(DirectionsCar, Color(0xFF558BCD), "🚗"),
+        "bag" to Badge(ShoppingBag, Color(0xFFAB78C6), "🛍️"),
+        "bill" to Badge(Icons.AutoMirrored.Rounded.ReceiptLong, Color(0xFFD49F33), "🧾"),
+        "health" to Badge(Favorite, Color(0xFFDC6684), "❤️"),
+        "home" to Badge(Home, Color(0xFF4DADA8), "🏠"),
+        "fun" to Badge(SportsEsports, Color(0xFF7C7AD1), "🎮"),
+        "work" to Badge(Work, Color(0xFF309E7C), "💼"),
+        "other" to Badge(Category, Color(0xFF81958B), "🏷️"),
+        "flight" to Badge(Flight, Color(0xFF4E93AC), "✈️"),
+        "book" to Badge(School, Color(0xFFA37C54), "📚")
     )
 }
 
-fun Category.badge() = symbols.getValue(if (symbol in symbols) symbol else "other")
+fun Category.badge() = symbols[symbol] ?: symbols.getValue("other")
 
 @Composable
-fun BadgeIcon(badge: Badge) {
+fun BadgeIcon(badge: Badge, compact: Boolean = false) {
     Box(
-        Modifier.size(42.dp).background(badge.color.copy(alpha = 0.15f), CircleShape),
+        Modifier.size(if (compact) 28.dp else 42.dp)
+            .background(badge.color.copy(alpha = 0.15f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(badge.icon, null, tint = badge.color, modifier = Modifier.size(22.dp))
+        if (badge.emoji != null) {
+            Text(
+                badge.emoji, Modifier.clearAndSetSemantics {},
+                fontSize = if (compact) 15.sp else 22.sp, maxLines = 1
+            )
+        } else {
+            Icon(badge.icon, null, tint = badge.color, modifier = Modifier.size(if (compact) 16.dp else 22.dp))
+        }
     }
 }
 

@@ -50,21 +50,20 @@ fun EntryEditor(data: Ledger, entry: Entry?, month: YearMonth, dismiss: () -> Un
             }
         }
         AmountField(amount, { amount = it }, autoFocus = entry == null && preferences.focusAmount)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Picker(if (transfer) "From" else "Account", source, accounts, Modifier.weight(1f)) { source = it }
-            if (transfer) {
+        if (transfer) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Picker("From", source, accounts, Modifier.weight(1f)) { source = it }
                 Picker("To", receiver.orEmpty(), destinations, Modifier.weight(1f)) { target = it }
-            } else {
-                Picker("Category", category, data.categories.map { it.id to it.name }, Modifier.weight(1f)) { category = it }
             }
+        } else {
+            CategoryPicker(category, data.categories) { category = it }
+            Picker("Account", source, accounts) { source = it }
         }
         if (transfer && destinations.isEmpty()) Text("Add a second account in Accounts to transfer money.", color = Muted)
-        if (!entry?.title.isNullOrEmpty()) {
-            OutlinedTextField(
-                value = title, onValueChange = { title = it }, label = { Text("Title") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true
-            )
-        }
+        OutlinedTextField(
+            value = title, onValueChange = { title = it }, label = { Text("Title (optional)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
         OutlinedTextField(
             value = note, onValueChange = { note = it }, label = { Text("Note (optional)") },
             modifier = Modifier.fillMaxWidth(), maxLines = 4
@@ -87,7 +86,7 @@ fun EntryEditor(data: Ledger, entry: Entry?, month: YearMonth, dismiss: () -> Un
                     account = source, destination = if (transfer) receiver else null,
                     category = if (transfer) null else category, note = note.trim(), day = day,
                     created = entry?.created ?: System.currentTimeMillis(),
-                    title = title, pending = pending,
+                    title = title.trim(), pending = pending,
                     type = if (transfer) EntryType.REGULAR else entry?.type ?: EntryType.REGULAR
                 )
                 save { saveEntries(listOf(updated)) }

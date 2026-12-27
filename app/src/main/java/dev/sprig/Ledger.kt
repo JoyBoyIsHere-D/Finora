@@ -112,14 +112,21 @@ data class Ledger(
         return Summary(entries.filter { it.day in start..end }, days.toInt())
     }
 
-    fun lastThirtyDays(today: LocalDate): List<Long> {
-        val start = today.minusDays(29).toEpochDay()
-        val totals = LongArray(30)
+    fun spendingChart(month: YearMonth, today: LocalDate): DailySpending? {
+        val currentMonth = YearMonth.from(today)
+        if (month > currentMonth) return null
+
+        val endsToday = month == currentMonth
+        val start = if (endsToday) today.minusDays(29) else month.atDay(1)
+        val firstDay = start.toEpochDay()
+        val totals = LongArray(if (endsToday) 30 else month.lengthOfMonth())
         for (entry in entries) {
-            val offset = entry.day - start
-            if (offset in 0L..29L && entry.countsTowardBudget) totals[offset.toInt()] += entry.amount
+            val offset = entry.day - firstDay
+            if (offset >= 0 && offset < totals.size && entry.countsTowardBudget) {
+                totals[offset.toInt()] += entry.amount
+            }
         }
-        return totals.toList()
+        return DailySpending(start, totals.toList(), endsToday)
     }
 
     companion object {
@@ -136,6 +143,8 @@ data class Ledger(
         )
     }
 }
+
+data class DailySpending(val start: LocalDate, val totals: List<Long>, val endsToday: Boolean)
 
 class Summary(val entries: List<Entry>, val daysLeft: Int = 0) {
     val income = entries.filter {

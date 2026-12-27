@@ -60,26 +60,13 @@ fun Picker(
     onSelect: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
     Box(modifier) {
-        OutlinedButton(
-            onClick = {
-                focusManager.clearFocus()
-                expanded = true
-            },
+        PickerButton(
+            label = label,
+            value = options.find { it.first == selected }?.second ?: "Choose",
             enabled = options.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(label, fontSize = 12.sp, color = Muted)
-                Text(
-                    options.find { it.first == selected }?.second ?: "Choose",
-                    fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-            }
-            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
-        }
+            onClick = { expanded = true }
+        )
         DropdownMenu(expanded, { expanded = false }, modifier = Modifier.heightIn(max = 330.dp)) {
             options.forEach { (id, name) ->
                 DropdownMenuItem(text = { Text(name) }, onClick = {
@@ -88,6 +75,38 @@ fun Picker(
                 })
             }
         }
+    }
+}
+
+@Composable
+internal fun PickerButton(
+    label: String,
+    value: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    badge: Badge? = null,
+    onClick: () -> Unit
+) {
+    val focusManager = LocalFocusManager.current
+    OutlinedButton(
+        onClick = {
+            focusManager.clearFocus()
+            onClick()
+        },
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        if (badge != null) {
+            BadgeIcon(badge, compact = true)
+            Spacer(Modifier.width(8.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 12.sp, color = Muted)
+            Text(value, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
     }
 }
 
