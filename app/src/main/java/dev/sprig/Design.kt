@@ -1,0 +1,197 @@
+package dev.sprig
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Pine = Color(0xFF114E42)
+private val Mint = Color(0xFFBFEF9D)
+private val NightPine = Color(0xFF113F36)
+
+val FinoraLight = lightColorScheme(
+    primary = Pine, onPrimary = Color.White, primaryContainer = Mint, onPrimaryContainer = Pine,
+    secondary = Color(0xFF08785B), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD9F0DC), onSecondaryContainer = Pine,
+    background = Color(0xFFF4F6F1), onBackground = Color(0xFF192E27),
+    surface = Color.White, onSurface = Color(0xFF192E27),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
+    surfaceContainer = Color(0xFFF2F6F2), surfaceContainerHigh = Color(0xFFF0F5EF),
+    surfaceContainerHighest = Color(0xFFE2EBE4),
+    surfaceVariant = Color(0xFFE6EEE6), onSurfaceVariant = Color(0xFF586B62),
+    outline = Color(0xFF778A80), outlineVariant = Color(0xFFDBE3DD), error = Color(0xFFB7432B)
+)
+
+val FinoraDark = darkColorScheme(
+    primary = Color(0xFF91E4C2), onPrimary = Color(0xFF063B2D),
+    primaryContainer = Color(0xFF245746), onPrimaryContainer = Color(0xFFC5F6DC),
+    secondary = Color(0xFF7EDDB3), onSecondary = Color(0xFF003826),
+    secondaryContainer = Color(0xFF235041), onSecondaryContainer = Color(0xFFBCF4D8),
+    background = Color(0xFF0C1412), onBackground = Color(0xFFE8F1EC),
+    surface = Color(0xFF17221F), onSurface = Color(0xFFE8F1EC),
+    surfaceContainerLowest = Color(0xFF09110F), surfaceContainerLow = Color(0xFF15201D),
+    surfaceContainer = Color(0xFF1B2925), surfaceContainerHigh = Color(0xFF21322C),
+    surfaceContainerHighest = Color(0xFF2A3D36),
+    surfaceVariant = Color(0xFF31433C), onSurfaceVariant = Color(0xFFA9BDB3),
+    outline = Color(0xFF81998E), outlineVariant = Color(0xFF384D44),
+    inverseSurface = Color(0xFFDCEBE3), inverseOnSurface = Color(0xFF13251E),
+    inversePrimary = Pine, error = Color(0xFFFFAB99), onError = Color(0xFF601707)
+)
+
+val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+val Positive: Color @Composable get() = MaterialTheme.colorScheme.secondary
+val Coral: Color @Composable get() = MaterialTheme.colorScheme.error
+
+data class Badge(val icon: ImageVector, val color: Color)
+val symbols = with(Icons.Rounded) {
+    mapOf(
+        "food" to Badge(Restaurant, Color(0xFFE47D53)),
+        "cart" to Badge(ShoppingCart, Color(0xFF479D73)),
+        "travel" to Badge(DirectionsCar, Color(0xFF558BCD)),
+        "bag" to Badge(ShoppingBag, Color(0xFFAB78C6)),
+        "bill" to Badge(Icons.AutoMirrored.Rounded.ReceiptLong, Color(0xFFD49F33)),
+        "health" to Badge(Favorite, Color(0xFFDC6684)),
+        "home" to Badge(Home, Color(0xFF4DADA8)),
+        "fun" to Badge(SportsEsports, Color(0xFF7C7AD1)),
+        "work" to Badge(Work, Color(0xFF309E7C)),
+        "other" to Badge(Category, Color(0xFF81958B)),
+        "flight" to Badge(Flight, Color(0xFF4E93AC)),
+        "book" to Badge(School, Color(0xFFA37C54))
+    )
+}
+
+fun Category.badge() = symbols.getValue(if (symbol in symbols) symbol else "other")
+
+@Composable
+fun BadgeIcon(badge: Badge) {
+    Box(
+        Modifier.size(42.dp).background(badge.color.copy(alpha = 0.15f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(badge.icon, null, tint = badge.color, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content
+    )
+}
+
+@Composable
+fun Heading(title: String, action: String? = null, onClick: () -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        if (action != null) TextButton(onClick = onClick) { Text(action) }
+    }
+}
+
+@Composable
+fun DetailRow(badge: Badge, title: String, subtitle: String?, onClick: () -> Unit, end: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        BadgeIcon(badge)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        end()
+    }
+}
+
+@Composable
+fun BalanceCard(total: Long, summary: Summary) {
+    val dark = isSystemInDarkTheme()
+    val background = if (dark) NightPine else Pine
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(background)) {
+        Landscape(Modifier.align(Alignment.TopEnd).size(146.dp, 112.dp), dark)
+        Column(Modifier.padding(20.dp)) {
+            Text("Total balance", color = Color(0xFFCBE4DA), fontSize = 14.sp)
+            val amount = displayMoney(total)
+            Text(
+                amount, color = Color.White, fontWeight = FontWeight.SemiBold,
+                fontSize = when {
+                    amount.length < 11 -> 34.sp
+                    amount.length < 16 -> 25.sp
+                    else -> 20.sp
+                },
+                modifier = Modifier.padding(top = 4.dp, bottom = 22.dp)
+            )
+            HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowTotal("Income", summary.income, Icons.Rounded.SouthWest, Mint)
+                FlowTotal("Spent", summary.spent, Icons.Rounded.NorthEast, Color(0xFFFFB694))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.FlowTotal(label: String, total: Long, icon: ImageVector, tint: Color) {
+    Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+            Text(label, color = Color(0xFFCBE4DA), fontSize = 13.sp, modifier = Modifier.padding(start = 5.dp))
+        }
+        Text(displayMoney(total), fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
+    }
+}
+
+@Composable
+private fun Landscape(modifier: Modifier, dark: Boolean) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val sky = if (dark) NightPine else Pine
+        drawCircle(Mint, w * .115f, Offset(w * .70f, h * .35f))
+        if (dark) {
+            drawCircle(sky, w * .105f, Offset(w * .75f, h * .30f))
+            drawCircle(Mint, 1.4.dp.toPx(), Offset(w * .38f, h * .45f))
+            drawCircle(Mint, 1.dp.toPx(), Offset(w * .53f, h * .22f))
+            drawCircle(Mint, 1.dp.toPx(), Offset(w * .9f, h * .19f))
+        }
+        fun hill(start: Float, end: Float, peak: Float, shade: Long) {
+            val path = Path().apply {
+                moveTo(w * start, h)
+                cubicTo(w * .55f, h * .9f, w * .80f, peak * h, w, end * h)
+                lineTo(w, h)
+                close()
+            }
+            drawPath(path, Color(shade))
+        }
+        hill(.02f, .40f, .35f, 0xFF39836B)
+        hill(.22f, .74f, .49f, 0xFF236857)
+        for ((x, y) in listOf(.72f to .57f, .81f to .48f, .89f to .60f)) {
+            drawOval(sky, Offset(w * x, h * y), Size(.055f * w, .35f * h))
+        }
+        hill(.33f, .82f, .76f, 0xFF155747)
+    }
+}

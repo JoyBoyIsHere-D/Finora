@@ -1,0 +1,277 @@
+package dev.sprig
+
+import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+
+class MainActivity : ComponentActivity() {
+    private val tracker by viewModels<TrackerModel>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val preferences by tracker.preferences.collectAsStateWithLifecycle()
+            val dark = when (preferences.theme) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(dark) {
+                val bars = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            }
+            // Material dialogs and sheets use the configuration for their own system bars.
+            val configuration = LocalConfiguration.current
+            val themedConfiguration = remember(configuration, dark) {
+                Configuration(configuration).apply {
+                    val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                }
+            }
+            CompositionLocalProvider(
+                LocalConfiguration provides themedConfiguration,
+                LocalPreferences provides preferences
+            ) {
+                MaterialTheme(colorScheme = if (dark) FinoraDark else FinoraLight) {
+                    Finora(tracker)
+                }
+            }
+        }
+    }
+}
+
+private enum class Tab(val title: String, val icon: ImageVector) {
+    HOME("Home", Icons.Rounded.Home),
+    HISTORY("Activity", Icons.AutoMirrored.Rounded.ReceiptLong),
+    BUDGETS("Budgets", Icons.Rounded.DonutLarge),
+    ACCOUNTS("Accounts", Icons.Rounded.AccountBalanceWallet)
+}
+
+enum class Editor { ENTRY, BUDGET, ACCOUNT, CATEGORY, SETTINGS }
+
+@Composable
+private fun Finora(model: TrackerModel) {
+    val preferences = LocalPreferences.current
+    val appName = stringResource(R.string.app_name)
+    val ledger by model.data.collectAsStateWithLifecycle()
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val preview by model.restorePreview.collectAsStateWithLifecycle()
+    val cashew by model.cashewPreview.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(model) { model.messages.collect { snackbar.showSnackbar(it) } }
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+        it?.let(model::export)
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        it?.let(model::preview)
+    }
+    val importCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        it?.let(model::previewCashew)
+    }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleResumeEffect(Unit) {
+        today = LocalDate.now()
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(today) {
+        val midnight = today.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        delay((midnight.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1))
+        today = LocalDate.now()
+    }
+    val firstMonth = YearMonth.of(1900, 1)
+    val pager = rememberPagerState(initialPage = firstMonth.until(YearMonth.from(today), ChronoUnit.MONTHS).toInt()) {
+        (2100 - 1900 + 1) * 12
+    }
+    val scope = rememberCoroutineScope()
+    var editor by rememberSaveable { mutableStateOf<Editor?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val filter = remember(ledger?.accounts, ledger?.categories) { HistoryFilter() }
+    BackHandler(tab != Tab.HOME && editor == null) { tab = Tab.HOME }
+    fun open(kind: Editor, id: String? = null) {
+        if (busy) return
+        editingId = id
+        editor = kind
+    }
+    fun close() { editor = null }
+
+    val settingsOpen = editor == Editor.SETTINGS
+    BackHandler(settingsOpen) { close() }
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            if (settingsOpen) SettingsHeader(::close)
+            else Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 10.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (tab == Tab.HOME) {
+                    Icon(Icons.Rounded.Spa, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.width(7.dp))
+                }
+                Text(
+                    if (tab == Tab.HOME) appName else tab.title,
+                    Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = { open(Editor.SETTINGS) }) {
+                    Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        },
+        bottomBar = {
+            if (!settingsOpen) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                Tab.entries.forEach { page ->
+                    if (page == Tab.BUDGETS) {
+                        FilledIconButton(
+                            onClick = { open(Editor.ENTRY) },
+                            enabled = ledger != null && !busy,
+                            modifier = Modifier.size(56.dp),
+                            shape = CircleShape
+                        ) { Icon(Icons.Rounded.Add, "Add transaction", Modifier.size(30.dp)) }
+                    }
+                    NavigationBarItem(
+                        selected = tab == page,
+                        onClick = {
+                            if (page == Tab.HISTORY) filter.reset()
+                            tab = page
+                        },
+                        icon = { Icon(page.icon, null) },
+                        label = { Text(page.title, fontSize = 11.sp, maxLines = 1) }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        val data = ledger
+        if (data == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                if (busy) CircularProgressIndicator() else Button(model::load) { Text("Retry") }
+            }
+            return@Scaffold
+        }
+        val balances = remember(data) { data.balances() }
+        fun showHistory(category: String?) {
+            filter.reset(category)
+            tab = Tab.HISTORY
+        }
+        val editEntry = { id: String -> open(Editor.ENTRY, id) }
+        val editBudget = { id: String? -> open(Editor.BUDGET, id) }
+        val contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+        val spacing = Arrangement.spacedBy(14.dp)
+        val content = Modifier.fillMaxSize().padding(padding)
+        if (!settingsOpen && tab == Tab.ACCOUNTS) {
+            LazyColumn(content, contentPadding = contentPadding, verticalArrangement = spacing) {
+                accounts(data, balances, ::open)
+            }
+        } else if (!settingsOpen) {
+            HorizontalPager(pager, modifier = content, pageSpacing = 8.dp) { page ->
+                val month = firstMonth.plusMonths(page.toLong())
+                val summary = remember(data, month, today) { data.month(month, today) }
+                key(tab) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = spacing) {
+                        item {
+                            MonthSelector(month) { target ->
+                                val index = firstMonth.until(target, ChronoUnit.MONTHS).toInt()
+                                scope.launch { pager.animateScrollToPage(index) }
+                            }
+                        }
+                        when (tab) {
+                            Tab.HOME -> home(
+                                data, summary, balances.values.sum(), preferences, today,
+                                { open(Editor.ENTRY) }, editEntry, editBudget, ::showHistory
+                            )
+                            Tab.HISTORY -> history(data, summary, filter, editEntry)
+                            Tab.BUDGETS -> budgets(data, summary, editBudget, ::showHistory)
+                            Tab.ACCOUNTS -> Unit
+                        }
+                    }
+                }
+            }
+        }
+
+        val save: SaveChange = { change ->
+            if (!busy) {
+                model.edit(change)
+                close()
+            }
+        }
+        when (editor) {
+            Editor.ENTRY -> EntryEditor(data, data.entries.find { it.id == editingId }, firstMonth.plusMonths(pager.currentPage.toLong()), ::close, save)
+            Editor.ACCOUNT -> AccountEditor(data, data.accounts.find { it.id == editingId }, ::close, save)
+            Editor.CATEGORY -> CategoryEditor(data, data.categories.find { it.id == editingId }, ::close, save)
+            Editor.BUDGET -> BudgetEditor(data, editingId, ::close, save)
+            Editor.SETTINGS -> SettingsScreen(
+                padding = padding,
+                accounts = data.accounts,
+                onChange = model::updatePreferences,
+                onImport = {
+                    importCsv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
+                },
+                onBackup = { backup.launch("$appName-${LocalDate.now()}.json") },
+                onRestore = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+            )
+            null -> Unit
+        }
+        cashew?.let { batch ->
+            CashewPreview(batch, busy, model::cancelImport, model::importCashew)
+        }
+        preview?.let { file ->
+            Confirm(
+                "Replace current data?",
+                "Transactions in backup   ${file.entries.size}\nAccounts in backup   ${file.accounts.size}\n\nRestoring replaces all current accounts, transactions, categories and budgets.",
+                "Restore", model::cancelRestore, model::restore
+            )
+        }
+    }
+}
+
+@Composable
+private fun MonthSelector(month: YearMonth, change: (YearMonth) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, CircleShape),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = { change(month.minusMonths(1)) }) { Icon(Icons.Rounded.ChevronLeft, "Previous month") }
+        TextButton(onClick = { change(YearMonth.now()) }) {
+            Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), fontSize = 16.sp)
+        }
+        IconButton(onClick = { change(month.plusMonths(1)) }) { Icon(Icons.Rounded.ChevronRight, "Next month") }
+    }
+}

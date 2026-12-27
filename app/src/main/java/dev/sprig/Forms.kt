@@ -1,0 +1,155 @@
+package dev.sprig
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+typealias SaveChange = (suspend LedgerDao.() -> Unit) -> Unit
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(title, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+            content()
+        }
+    }
+}
+
+@Composable
+fun Confirm(title: String, message: String, action: String, cancel: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = cancel,
+        title = { Text(title) },
+        text = { Text(message) },
+        dismissButton = { TextButton(cancel) { Text("Cancel") } },
+        confirmButton = { TextButton(confirm) { Text(action, color = Coral) } }
+    )
+}
+
+@Composable
+fun Picker(
+    label: String,
+    selected: String,
+    options: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    Box(modifier) {
+        OutlinedButton(
+            onClick = {
+                focusManager.clearFocus()
+                expanded = true
+            },
+            enabled = options.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, fontSize = 12.sp, color = Muted)
+                Text(
+                    options.find { it.first == selected }?.second ?: "Choose",
+                    fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded, { expanded = false }, modifier = Modifier.heightIn(max = 330.dp)) {
+            options.forEach { (id, name) ->
+                DropdownMenuItem(text = { Text(name) }, onClick = {
+                    expanded = false
+                    onSelect(id)
+                })
+            }
+        }
+    }
+}
+
+@Composable
+fun AmountField(text: String, update: (String) -> Unit, opening: Boolean = false, autoFocus: Boolean = false) {
+    val focus = remember { FocusRequester() }
+    if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
+    val parsed = parseAmount(text)
+    val invalid = text.isNotEmpty() && (parsed == null || (!opening && parsed <= 0))
+    OutlinedTextField(
+        value = text, onValueChange = update, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        label = { Text(if (opening) "Opening balance" else "Amount") },
+        prefix = { Text("₹ ") }, isError = invalid,
+        keyboardOptions = KeyboardOptions(keyboardType = if (opening) KeyboardType.Text else KeyboardType.Decimal),
+        textStyle = MaterialTheme.typography.headlineSmall,
+        supportingText = if (invalid) {
+            { Text(if (opening) "Enter a valid balance." else "Enter a positive amount with up to two decimal places.") }
+        } else null
+    )
+}
+
+@Composable
+fun Actions(enabled: Boolean, onSave: () -> Unit, onDelete: (() -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (onDelete != null) {
+            var confirm by remember { mutableStateOf(false) }
+            IconButton(onClick = { confirm = true }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Coral) }
+            if (confirm) Confirm("Delete this item?", "This action is permanent.", "Delete", { confirm = false }, onDelete)
+        }
+        Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f).height(50.dp)) {
+            Text("Save", fontSize = 16.sp)
+        }
+    }
+}
+
+@Composable
+fun CashewPreview(batch: CashewImport, busy: Boolean, cancel: () -> Unit, confirm: () -> Unit) {
+    val entries = batch.entries
+    AlertDialog(
+        onDismissRequest = { if (!busy) cancel() },
+        title = { Text("Import from Cashew") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("New transactions   ${entries.size - batch.settled}")
+                Text("New accounts   ${batch.accounts.size}")
+                Text("New categories   ${batch.categories.size}")
+                if (batch.duplicates > 0) Text("Already imported   ${batch.duplicates}")
+                if (batch.settled > 0) Text("Newly paid   ${batch.settled}")
+                if (entries.any { it.pending }) Text("Pending   ${entries.count { it.pending }}")
+                val corrections = entries.count { it.type == EntryType.BALANCE_CORRECTION }
+                if (corrections > 0) Text("Balance corrections   $corrections")
+                if (entries.isEmpty()) Text("Everything in this file is already in ${stringResource(R.string.app_name)}.")
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            if (entries.isNotEmpty()) Button(onClick = confirm, enabled = !busy) { Text("Import") }
+        },
+        dismissButton = {
+            TextButton(onClick = cancel, enabled = !busy) {
+                Text(if (entries.isEmpty()) "Close" else "Cancel")
+            }
+        }
+    )
+}
