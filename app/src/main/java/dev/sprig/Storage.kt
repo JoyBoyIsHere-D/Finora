@@ -103,12 +103,23 @@ class LedgerStore(private val database: SprigDatabase) {
         dao.saveBudgets(data.budgets)
     }
 
-    suspend fun edit(change: suspend LedgerDao.() -> Unit): Ledger = database.withTransaction {
+    suspend fun edit(change: LedgerChange) = transaction {
+        when (change) {
+            is LedgerChange.SaveAccount -> saveAccounts(listOf(change.account))
+            is LedgerChange.SaveCategory -> saveCategories(listOf(change.category))
+            is LedgerChange.SaveEntry -> saveEntries(listOf(change.entry))
+            is LedgerChange.DeleteEntry -> deleteEntry(change.id)
+            is LedgerChange.SaveBudget -> saveBudgets(listOf(change.budget))
+            is LedgerChange.DeleteBudget -> deleteBudget(change.id)
+        }
+    }
+
+    private suspend fun transaction(change: suspend LedgerDao.() -> Unit): Ledger = database.withTransaction {
         dao.change()
         snapshot().also { it.validate() }
     }
 
-    suspend fun restore(data: Ledger) = edit {
+    suspend fun restore(data: Ledger) = transaction {
         clearEntries()
         clearBudgets()
         clearCategories()
@@ -116,7 +127,7 @@ class LedgerStore(private val database: SprigDatabase) {
         insert(data)
     }
 
-    suspend fun importCashew(batch: CashewImport) = edit {
+    suspend fun importCashew(batch: CashewImport) = transaction {
         saveAccounts(batch.accounts)
         saveCategories(batch.categories)
         saveEntries(batch.entries)

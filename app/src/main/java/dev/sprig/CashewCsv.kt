@@ -33,8 +33,8 @@ object CashewCsv {
         val input = reader.buffered()
         input.mark(1)
         if (input.read() != 0xFEFF) input.reset()
-        val accounts = ledger.accounts.associateByTo(linkedMapOf()) { it.name.lowercase() }
-        val categories = ledger.categories.associateByTo(linkedMapOf()) { it.name.lowercase() }
+        val accounts = ledger.accounts.associateByTo(linkedMapOf()) { it.name.ledgerNameKey() }
+        val categories = ledger.categories.associateByTo(linkedMapOf()) { it.name.ledgerNameKey() }
         val existing = ledger.entries.associateBy { it.id }
         val occurrences = mutableMapOf<String, Int>()
         val entries = mutableListOf<Entry>()
@@ -63,11 +63,11 @@ object CashewCsv {
                     }
                     continue
                 }
-                val account = accounts.getOrPut(record.account.lowercase()) {
+                val account = accounts.getOrPut(record.account.ledgerNameKey()) {
                     Account(newId(), record.account, 0)
                 }
                 val name = requireNotNull(record.category)
-                val category = categories.getOrPut(name.lowercase()) {
+                val category = categories.getOrPut(name.ledgerNameKey()) {
                     Category(newId(), name, symbol(row.getOptional("icon")))
                 }
                 entries.add(

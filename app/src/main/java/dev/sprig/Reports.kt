@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,14 +28,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private fun Ledger.accountName(id: String?) = accounts.first { it.id == id }.name
-
 @Composable
 fun EntryRow(entry: Entry, data: Ledger, edit: (String) -> Unit, showDate: Boolean = true) {
-    val category = data.categories.find { it.id == entry.category }
+    val category = data.categoriesById[entry.category]
     val description = category?.name ?: "Transfer"
-    val account = data.accountName(entry.account)
-    val route = if (entry.destination == null) account else "$account → ${data.accountName(entry.destination)}"
+    val account = data.accountsById.getValue(entry.account).name
+    val route = entry.destination?.let { "$account → ${data.accountsById.getValue(it).name}" } ?: account
     val label = entry.title.ifBlank { entry.note }
     val details = listOfNotNull(
         "Pending".takeIf { entry.pending },
@@ -71,6 +70,30 @@ class HistoryFilter {
     var category by mutableStateOf("")
     var kind by mutableStateOf<Kind?>(null)
 
+    companion object {
+        val Saver = mapSaver(
+            save = { filter: HistoryFilter ->
+                mapOf(
+                    "query" to filter.query, "account" to filter.account,
+                    "category" to filter.category, "kind" to filter.kind?.name
+                )
+            },
+            restore = { fields ->
+                HistoryFilter().apply {
+                    query = fields["query"] as String
+                    account = fields["account"] as String
+                    category = fields["category"] as String
+                    kind = Kind.entries.find { it.name == fields["kind"] }
+                }
+            }
+        )
+    }
+
+    fun reconcile(data: Ledger) {
+        if (account !in data.accountsById) account = ""
+        if (category !in data.categoriesById) category = ""
+    }
+
     fun reset(selectedCategory: String? = null, selectedAccount: String? = null) {
         query = ""
         account = selectedAccount.orEmpty()
@@ -78,26 +101,24 @@ class HistoryFilter {
         kind = null
     }
 
-    fun matches(entry: Entry, categoryName: String?, accountName: String?, destinationName: String?): Boolean {
+    fun matches(entry: Entry, data: Ledger): Boolean {
+        if (account.isNotEmpty() && !entry.involves(account)) return false
+        if (category.isNotEmpty() && entry.category != category) return false
+        if (kind != null && entry.kind != kind) return false
+
         val term = query.trim()
-        return (account.isEmpty() || entry.involves(account)) &&
-            (category.isEmpty() || entry.category == category) &&
-            (kind == null || entry.kind == kind) &&
-            (entry.note.contains(term, true) || entry.title.contains(term, true) ||
-                entry.kind.label.contains(term, true) || categoryName?.contains(term, true) == true ||
-                accountName?.contains(term, true) == true || destinationName?.contains(term, true) == true)
+        fun String?.matchesTerm() = this?.contains(term, ignoreCase = true) == true
+        return term.isEmpty() || entry.note.matchesTerm() || entry.title.matchesTerm() ||
+            entry.kind.label.matchesTerm() || data.categoriesById[entry.category]?.name.matchesTerm() ||
+            data.accountsById[entry.account]?.name.matchesTerm() ||
+            data.accountsById[entry.destination]?.name.matchesTerm()
     }
 }
 
 fun LazyListScope.history(data: Ledger, summary: Summary, filter: HistoryFilter, edit: (String) -> Unit) {
-    val categories = data.categories.associateBy { it.id }
-    val accounts = data.accounts.associateBy { it.id }
-    val results = summary.entries.filter { entry ->
-        filter.matches(
-            entry, categories[entry.category]?.name, accounts[entry.account]?.name, accounts[entry.destination]?.name
-        )
-    }
-    item { Filters(data, filter, Summary(results)) }
+    val results = summary.entries.filter { filter.matches(it, data) }
+    val totals = if (results.size == summary.entries.size) summary else Summary(results)
+    item { Filters(data, filter, totals) }
     for ((date, entries) in results.groupBy { it.date }.toSortedMap(compareByDescending { it })) {
         item(key = "activity-day-$date") {
             Text(
@@ -145,12 +166,12 @@ private fun Filters(data: Ledger, filter: HistoryFilter, totals: Summary) = with
 }
 
 @Composable
-fun BudgetLine(progress: BudgetProgress, categories: List<Category>, edit: () -> Unit) {
+fun BudgetLine(progress: BudgetProgress, categoriesById: Map<String, Category>, edit: () -> Unit) {
     val (budget, period, spent, today) = progress
     val remaining = progress.remaining
     val tone = if (remaining < 0) Coral else Positive
     val dates = LocalPreferences.current.dateStyle
-    val category = categories.find { budget.categoryIds.singleOrNull() == it.id }
+    val category = categoriesById[budget.categoryIds.singleOrNull()]
     val categoryLabel = when (budget.categoryMode) {
         BudgetCategoryMode.ALL -> "All categories"
         BudgetCategoryMode.INCLUDE -> category?.name ?: "${budget.categoryIds.size} included categories"
@@ -226,7 +247,7 @@ fun SpendingPanel(data: Ledger, summary: Summary, showHistory: (String) -> Unit)
             return@Panel
         }
         val slices = summary.spending.map { (id, sum) ->
-            data.categories.first { it.id == id } to sum
+            data.categoriesById.getValue(id) to sum
         }.sortedByDescending { it.second }
         Box(Modifier.align(Alignment.CenterHorizontally).padding(12.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(152.dp)) {

@@ -64,6 +64,20 @@ class BudgetTest {
         )
     }
 
+    @Test fun weeklyTotalsCountEachBoundaryOnceAndIncludeDaysOutsideTheViewedMonth() {
+        val weekly = budget(start = "2026-12-29", end = "2027-01-12", frequency = BudgetFrequency.WEEKLY)
+        val entries = listOf(
+            expense("start", "2026-12-29", "food", 100),
+            expense("last", "2027-01-04", "food", 200),
+            expense("next", "2027-01-05", "food", 400),
+            expense("end", "2027-01-12", "food", 800),
+            expense("after", "2027-01-13", "food", 1600)
+        )
+        val ledger = Ledger.initial().copy(entries = entries, budgets = listOf(weekly))
+        val periods = ledger.budgetProgress(month("2027-01"), date("2027-01-02"))
+        assertEquals(listOf(300L, 400L, 800L), periods.map { it.spent })
+    }
+
     @Test fun legacyBackupsRestoreOverallAndCategoryMonthlyBudgets() {
         val ledger = decodeLedgerBackup(
             """

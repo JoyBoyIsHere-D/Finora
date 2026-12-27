@@ -3,8 +3,10 @@ package dev.sprig
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
@@ -121,9 +123,72 @@ class LedgerTest {
     }
 
     @Test fun backupRoundTripsIncludingTransferAndOpeningBalances() {
-        val restored = Json.decodeFromString<Ledger>(Json.encodeToString(ledger))
-        restored.validate()
+        ledger.validate()
+        val json = Json.encodeToString(ledger)
+        assertFalse(json.contains("accountsById"))
+        assertFalse(json.contains("categoriesById"))
+        val restored = decodeLedgerBackup(json)
         assertEquals(ledger, restored)
+    }
+
+    @Test fun reportsUseTheCurrentSnapshotForBothSidesOfATransfer() {
+        val filter = HistoryFilter()
+        filter.account = "cash"
+        filter.query = "cash"
+        assertTrue(filter.matches(transfer, ledger))
+        val renamed = ledger.copy(accounts = ledger.accounts.map {
+            if (it.id == "cash") it.copy(name = "Wallet") else it
+        })
+        assertFalse(filter.matches(transfer, renamed))
+        filter.query = "wallet"
+        assertTrue(filter.matches(transfer, renamed))
+        filter.query = "bank"
+        assertTrue(filter.matches(transfer, renamed))
+        filter.category = "food"
+        assertFalse(filter.matches(transfer, renamed))
+    }
+
+    @Test fun historyKeepsValidFiltersAndClearsMissingReferencesAfterRestore() {
+        val filter = HistoryFilter().apply {
+            account = "cash"
+            category = "food"
+            kind = Kind.EXPENSE
+            query = "Lunch"
+        }
+        filter.reconcile(ledger)
+        assertTrue(filter.matches(expense, ledger))
+        assertEquals("cash", filter.account)
+        assertEquals("food", filter.category)
+        filter.reconcile(Ledger.initial())
+        assertEquals("", filter.account)
+        assertEquals("", filter.category)
+        assertEquals("Lunch", filter.query)
+        assertEquals(Kind.EXPENSE, filter.kind)
+    }
+
+    @Test fun cashFlowRulesAgreeAcrossSummaryChartBudgetsAndBalances() {
+        val updated = ledger.copy(entries = ledger.entries + listOf(
+            income.copy(id = "unpaid", pending = true),
+            income.copy(id = "adjustment", type = EntryType.BALANCE_CORRECTION),
+            expense.copy(id = "pending", pending = true),
+            expense.copy(id = "correction", type = EntryType.BALANCE_CORRECTION)
+        ))
+        val today = LocalDate.ofEpochDay(day)
+        val summary = updated.month(month)
+        assertEquals(income.amount, summary.income)
+        assertEquals(expense.amount, summary.spent)
+        assertEquals(summary.spent, requireNotNull(updated.spendingChart(month, today)).totals.sum())
+        assertEquals(summary.spent, updated.budgetProgress(month, today).first().spent)
+        assertEquals(100000L + 2 * (income.amount - expense.amount), updated.balances().values.sum())
+    }
+
+    @Test fun calendarDefaultsAndPageBoundsAreConsistent() {
+        val today = LocalDate.of(2028, 2, 29)
+        assertEquals(today, YearMonth.from(today).defaultDate(today))
+        assertEquals(month.atDay(1), month.defaultDate(today))
+        assertEquals(0, FIRST_MONTH.minusMonths(1).pageIndex())
+        assertEquals(LAST_MONTH.pageIndex(), LAST_MONTH.plusMonths(1).pageIndex())
+        assertEquals(month, FIRST_MONTH.plusMonths(month.pageIndex().toLong()))
     }
 
     @Test fun invalidBackupsCannotReplaceValidData() {

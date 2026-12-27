@@ -67,7 +67,7 @@ class TrackerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun edit(change: suspend LedgerDao.() -> Unit) = runTask("Couldn’t save changes.") {
+    fun edit(change: LedgerChange) = runTask("Couldn’t save changes.") {
         _data.value = store.edit(change)
     }
 

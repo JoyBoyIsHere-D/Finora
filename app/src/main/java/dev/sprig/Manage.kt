@@ -22,7 +22,8 @@ private fun NameField(name: String, duplicate: Boolean, update: (String) -> Unit
 fun AccountEditor(data: Ledger, account: Account?, dismiss: () -> Unit, save: SaveChange, showActivity: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(account?.name.orEmpty()) }
     var opening by rememberSaveable { mutableStateOf(editableAmount(account?.opening ?: 0)) }
-    val duplicate = data.accounts.any { it.id != account?.id && it.name.equals(name.trim(), true) }
+    val nameKey = name.trim().ledgerNameKey()
+    val duplicate = data.accounts.any { it.id != account?.id && it.name.ledgerNameKey() == nameKey }
     val value = parseAmount(opening)
     Sheet(if (account == null) "Add account" else "Edit account", dismiss) {
         NameField(name, duplicate) { name = it }
@@ -31,7 +32,7 @@ fun AccountEditor(data: Ledger, account: Account?, dismiss: () -> Unit, save: Sa
             enabled = name.isNotBlank() && !duplicate && value != null,
             onSave = {
                 val updated = Account(account?.id ?: newId(), name.trim(), requireNotNull(value))
-                save { saveAccounts(listOf(updated)) }
+                save(LedgerChange.SaveAccount(updated))
             }
         )
         if (account != null) {
@@ -46,7 +47,8 @@ fun AccountEditor(data: Ledger, account: Account?, dismiss: () -> Unit, save: Sa
 fun CategoryEditor(data: Ledger, category: Category?, dismiss: () -> Unit, save: SaveChange) {
     var name by rememberSaveable { mutableStateOf(category?.name.orEmpty()) }
     var symbol by rememberSaveable { mutableStateOf(category?.symbol ?: "other") }
-    val duplicate = data.categories.any { it.id != category?.id && it.name.equals(name.trim(), true) }
+    val nameKey = name.trim().ledgerNameKey()
+    val duplicate = data.categories.any { it.id != category?.id && it.name.ledgerNameKey() == nameKey }
     Sheet(if (category == null) "Add category" else "Edit category", dismiss) {
         NameField(name, duplicate) { name = it }
         Text("Category emoji", style = MaterialTheme.typography.titleSmall)
@@ -65,7 +67,7 @@ fun CategoryEditor(data: Ledger, category: Category?, dismiss: () -> Unit, save:
             enabled = name.isNotBlank() && !duplicate,
             onSave = {
                 val updated = Category(category?.id ?: newId(), name.trim(), symbol)
-                save { saveCategories(listOf(updated)) }
+                save(LedgerChange.SaveCategory(updated))
             }
         )
     }

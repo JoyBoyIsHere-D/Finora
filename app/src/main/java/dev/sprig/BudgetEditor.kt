@@ -50,7 +50,7 @@ fun BudgetEditor(
     var categoryIds by rememberSaveable(stateSaver = listSaver<List<String>, String>(
         save = { it }, restore = { it }
     )) { mutableStateOf(existing?.categoryIds.orEmpty().toList()) }
-    val defaultStart = if (month == YearMonth.from(today)) today else month.atDay(1)
+    val defaultStart = month.defaultDate(today)
     var startDay by rememberSaveable { mutableLongStateOf(existing?.startDay ?: defaultStart.toEpochDay()) }
     var oneTimeEnd by rememberSaveable {
         mutableLongStateOf(
@@ -117,9 +117,9 @@ fun BudgetEditor(
                     existing?.id ?: newId(), name.trim(), requireNotNull(limit), startDay, endDay,
                     frequency, categoryMode, if (needsCategories) categoryIds.toSet() else emptySet()
                 )
-                save { saveBudgets(listOf(budget)) }
+                save(LedgerChange.SaveBudget(budget))
             },
-            onDelete = existing?.let { budget -> { save { deleteBudget(budget.id) } } }
+            onDelete = existing?.let { budget -> { save(LedgerChange.DeleteBudget(budget.id)) } }
         )
     }
     if (showCategories) {

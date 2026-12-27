@@ -1,8 +1,6 @@
 package dev.sprig
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -10,12 +8,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
-import java.time.YearMonth
-import java.time.ZoneOffset
-import java.time.Instant
 
 @Composable
-fun EntryEditor(data: Ledger, entry: Entry?, month: YearMonth, dismiss: () -> Unit, save: SaveChange) {
+fun EntryEditor(data: Ledger, entry: Entry?, defaultDate: LocalDate, dismiss: () -> Unit, save: SaveChange) {
     val preferences = LocalPreferences.current
     var kind by rememberSaveable { mutableStateOf(entry?.kind ?: preferences.defaultKind) }
     var amount by rememberSaveable { mutableStateOf(entry?.amount?.let(::editableAmount).orEmpty()) }
@@ -23,8 +18,6 @@ fun EntryEditor(data: Ledger, entry: Entry?, month: YearMonth, dismiss: () -> Un
     var title by rememberSaveable { mutableStateOf(entry?.title.orEmpty()) }
     var pending by rememberSaveable { mutableStateOf(entry?.pending == true) }
     var day by rememberSaveable {
-        val today = LocalDate.now()
-        val defaultDate = if (month == YearMonth.from(today)) today else month.atDay(1)
         mutableLongStateOf(entry?.day ?: defaultDate.toEpochDay())
     }
     var source by rememberSaveable {
@@ -89,49 +82,9 @@ fun EntryEditor(data: Ledger, entry: Entry?, month: YearMonth, dismiss: () -> Un
                     title = title.trim(), pending = pending,
                     type = if (transfer) EntryType.REGULAR else entry?.type ?: EntryType.REGULAR
                 )
-                save { saveEntries(listOf(updated)) }
+                save(LedgerChange.SaveEntry(updated))
             },
-            onDelete = entry?.let { { save { deleteEntry(it.id) } } }
+            onDelete = entry?.let { { save(LedgerChange.DeleteEntry(it.id)) } }
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DateButton(
-    date: LocalDate?,
-    label: String? = null,
-    initialDate: LocalDate = date ?: LocalDate.now(),
-    change: (LocalDate) -> Unit
-) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    val formatted = date?.let { LocalPreferences.current.dateStyle.format(it) }
-    if (label != null) {
-        PickerButton(label = label, value = formatted ?: "No end date", enabled = true) { open = true }
-    } else {
-        TextButton(onClick = { open = true }) {
-            Icon(Icons.Rounded.DateRange, null)
-            Spacer(Modifier.width(8.dp))
-            Text(formatted.orEmpty())
-        }
-    }
-    if (open) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { open = false },
-            confirmButton = {
-                TextButton(
-                    enabled = state.selectedDateMillis != null,
-                    onClick = {
-                        val instant = Instant.ofEpochMilli(requireNotNull(state.selectedDateMillis))
-                        change(instant.atZone(ZoneOffset.UTC).toLocalDate())
-                        open = false
-                    }
-                ) { Text("OK") }
-            },
-            dismissButton = { TextButton({ open = false }) { Text("Cancel") } }
-        ) { DatePicker(state) }
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -19,8 +20,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
-typealias SaveChange = (suspend LedgerDao.() -> Unit) -> Unit
+typealias SaveChange = (LedgerChange) -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +111,47 @@ internal fun PickerButton(
             Text(value, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateButton(
+    date: LocalDate?,
+    label: String? = null,
+    initialDate: LocalDate = requireNotNull(date),
+    change: (LocalDate) -> Unit
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val formatted = date?.let { LocalPreferences.current.dateStyle.format(it) }
+    if (label != null) {
+        PickerButton(label = label, value = formatted ?: "No end date", enabled = true) { open = true }
+    } else {
+        TextButton(onClick = { open = true }) {
+            Icon(Icons.Rounded.DateRange, null)
+            Spacer(Modifier.width(8.dp))
+            Text(formatted.orEmpty())
+        }
+    }
+    if (open) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            yearRange = CALENDAR_YEARS
+        )
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(
+                    enabled = state.selectedDateMillis != null,
+                    onClick = {
+                        val instant = Instant.ofEpochMilli(requireNotNull(state.selectedDateMillis))
+                        change(instant.atZone(ZoneOffset.UTC).toLocalDate())
+                        open = false
+                    }
+                ) { Text("OK") }
+            },
+            dismissButton = { TextButton({ open = false }) { Text("Cancel") } }
+        ) { DatePicker(state) }
     }
 }
 

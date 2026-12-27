@@ -14,6 +14,8 @@ const val OVERALL = "overall"
 
 fun newId(): String = UUID.randomUUID().toString()
 
+internal fun String.ledgerNameKey(): String = lowercase()
+
 enum class Kind(val label: String) {
     EXPENSE("Expense"), INCOME("Income"), TRANSFER("Transfer")
 }
@@ -53,8 +55,10 @@ data class Entry(
     @ColumnInfo(defaultValue = "'REGULAR'") val type: EntryType = EntryType.REGULAR
 ) {
     val date: LocalDate get() = LocalDate.ofEpochDay(day)
-    val countsTowardBudget: Boolean
-        get() = kind == Kind.EXPENSE && !pending && type != EntryType.BALANCE_CORRECTION
+    private val countsTowardCashFlow: Boolean
+        get() = !pending && type != EntryType.BALANCE_CORRECTION
+    val countsTowardSpending: Boolean get() = kind == Kind.EXPENSE && countsTowardCashFlow
+    val countsTowardIncome: Boolean get() = kind == Kind.INCOME && countsTowardCashFlow
     fun involves(id: String) = account == id || destination == id
 }
 
@@ -68,14 +72,18 @@ data class Ledger(
     val entries: List<Entry>,
     val budgets: List<Budget>
 ) {
+    // Derived lookups belong to this snapshot and are excluded from JSON backups.
+    val accountsById by lazy { accounts.associateBy { it.id } }
+    val categoriesById by lazy { categories.associateBy { it.id } }
+
     fun validate() {
         require(version == LEDGER_VERSION && accounts.isNotEmpty() && categories.isNotEmpty())
-        val accountIds = accounts.map { it.id }.toSet()
-        val categoryIds = categories.map { it.id }.toSet()
+        val accountIds = accountsById.keys
+        val categoryIds = categoriesById.keys
         require(accountIds.size == accounts.size && categoryIds.size == categories.size)
         require(OVERALL !in categoryIds && (accountIds + categoryIds).none { it.isBlank() })
-        require(accounts.map { it.name.lowercase() }.distinct().size == accounts.size)
-        require(categories.map { it.name.lowercase() }.distinct().size == categories.size)
+        require(accounts.distinctBy { it.name.ledgerNameKey() }.size == accounts.size)
+        require(categories.distinctBy { it.name.ledgerNameKey() }.size == categories.size)
         require(accounts.all { it.name.isNotBlank() && it.opening in -MAX_PAISE..MAX_PAISE })
         require(categories.all { it.name.isNotBlank() })
         require(entries.distinctBy { it.id }.size == entries.size)
@@ -91,10 +99,10 @@ data class Ledger(
         require(budgets.distinctBy { it.id }.size == budgets.size)
         budgets.forEach { budget ->
             require(budget.id.isNotBlank() && budget.name.isNotBlank() && budget.limit in 1..MAX_PAISE)
-            require(budget.start.year in 1900..2100)
+            require(budget.start.year in CALENDAR_YEARS)
             val end = budget.end
             require(end != null || budget.frequency != BudgetFrequency.ONE_TIME)
-            require(end == null || (end.year in 1900..2100 && end >= budget.start))
+            require(end == null || (end.year in CALENDAR_YEARS && end >= budget.start))
             require(categoryIds.containsAll(budget.categoryIds))
             require(budget.categoryIds.isEmpty() == (budget.categoryMode == BudgetCategoryMode.ALL))
         }
@@ -118,14 +126,22 @@ data class Ledger(
     }
 
     fun budgetProgress(month: YearMonth, today: LocalDate): List<BudgetProgress> {
-        val expenses = entries.filter(Entry::countsTowardBudget)
+        if (budgets.isEmpty()) return emptyList()
+        val expenses = entries.filter(Entry::countsTowardSpending)
         return budgets.flatMap { budget ->
             val periods = budget.periodsIn(month)
             if (periods.isEmpty()) return@flatMap emptyList()
-            val matching = expenses.filter { budget.matchesCategory(it.category) }
-            periods.map { period ->
-                val days = period.start.toEpochDay()..period.end.toEpochDay()
-                BudgetProgress(budget, period, matching.filter { it.day in days }.sumOf { it.amount }, today)
+            val firstDay = periods.first().start.toEpochDay()
+            val lastDay = periods.last().end.toEpochDay()
+            val totals = LongArray(periods.size)
+            for (entry in expenses) {
+                if (entry.day !in firstDay..lastDay || !budget.matchesCategory(entry.category)) continue
+                // The periods of a single budget are contiguous and never overlap.
+                val index = periods.indexOfFirst { entry.day <= it.end.toEpochDay() }
+                totals[index] += entry.amount
+            }
+            periods.mapIndexed { index, period ->
+                BudgetProgress(budget, period, totals[index], today)
             }
         }.sortedWith(compareBy<BudgetProgress> { today !in it.period }.thenBy { it.period.start })
     }
@@ -140,7 +156,7 @@ data class Ledger(
         val totals = LongArray(if (endsToday) 30 else month.lengthOfMonth())
         for (entry in entries) {
             val offset = entry.day - firstDay
-            if (offset >= 0 && offset < totals.size && entry.countsTowardBudget) {
+            if (offset >= 0 && offset < totals.size && entry.countsTowardSpending) {
                 totals[offset.toInt()] += entry.amount
             }
         }
@@ -165,12 +181,10 @@ data class Ledger(
 data class DailySpending(val start: LocalDate, val totals: List<Long>, val endsToday: Boolean)
 
 class Summary(val entries: List<Entry>) {
-    val income = entries.filter {
-        it.kind == Kind.INCOME && !it.pending && it.type != EntryType.BALANCE_CORRECTION
-    }.sumOf { it.amount }
-    val spending = entries.filter { it.countsTowardBudget }
-        .groupBy { requireNotNull(it.category) }
-        .mapValues { (_, items) -> items.sumOf { it.amount } }
+    val income = entries.sumOf { if (it.countsTowardIncome) it.amount else 0L }
+    val spending = entries.asSequence().filter(Entry::countsTowardSpending)
+        .groupingBy { requireNotNull(it.category) }
+        .fold(0L) { total, entry -> total + entry.amount }
     val spent = spending.values.sum()
 }
 

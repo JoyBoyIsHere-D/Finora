@@ -94,7 +94,7 @@ internal fun legacyBudget(scope: String, limit: Long, categoryName: String?): Bu
         id = scope,
         name = if (overall) "All spending" else requireNotNull(categoryName),
         limit = limit,
-        startDay = LocalDate.of(1900, 1, 1).toEpochDay(),
+        startDay = FIRST_MONTH.atDay(1).toEpochDay(),
         endDay = null,
         frequency = BudgetFrequency.MONTHLY,
         categoryMode = if (overall) BudgetCategoryMode.ALL else BudgetCategoryMode.INCLUDE,

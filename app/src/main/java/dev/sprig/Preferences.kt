@@ -36,7 +36,7 @@ data class Preferences(
     val dateStyle: DateStyle = DateStyle.WRITTEN
 ) {
     fun startingAccount(data: Ledger): String =
-        data.accounts.find { it.id == defaultAccount }?.id
+        data.accountsById[defaultAccount]?.id
             ?: data.entries.firstOrNull { !it.pending }?.account
             ?: data.accounts.first().id
 }

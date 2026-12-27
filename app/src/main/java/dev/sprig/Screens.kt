@@ -36,7 +36,7 @@ fun LazyListScope.home(
                 Heading("Budgets", "See all", showBudgets)
                 budgetProgress.take(2).forEachIndexed { index, progress ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    BudgetLine(progress, data.categories) { editBudget(progress.budget.id) }
+                    BudgetLine(progress, data.categoriesById) { editBudget(progress.budget.id) }
                 }
             } else {
                 Heading("Budgets", "Add budget") { editBudget(null) }
@@ -80,7 +80,7 @@ fun LazyListScope.budgets(
     }
     items(budgetProgress, key = { "budget-${it.budget.id}-${it.period.start}" }) { progress ->
         Panel {
-            BudgetLine(progress, data.categories) {
+            BudgetLine(progress, data.categoriesById) {
                 editBudget(progress.budget.id)
             }
         }

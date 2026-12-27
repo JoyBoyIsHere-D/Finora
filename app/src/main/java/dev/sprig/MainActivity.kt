@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -115,14 +114,15 @@ private fun Finora(model: TrackerModel) {
         delay((midnight.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1))
         today = LocalDate.now()
     }
-    val firstMonth = YearMonth.of(1900, 1)
-    val pager = rememberPagerState(initialPage = firstMonth.until(YearMonth.from(today), ChronoUnit.MONTHS).toInt()) {
-        (2100 - 1900 + 1) * 12
-    }
+    val currentMonth = YearMonth.from(today)
+    val pager = rememberPagerState(initialPage = currentMonth.pageIndex()) { LAST_MONTH.pageIndex() + 1 }
     val scope = rememberCoroutineScope()
     var editor by rememberSaveable { mutableStateOf<Editor?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    val filter = remember(ledger?.accounts, ledger?.categories) { HistoryFilter() }
+    val filter = rememberSaveable(saver = HistoryFilter.Saver) { HistoryFilter() }
+    LaunchedEffect(ledger?.accounts, ledger?.categories) {
+        ledger?.let(filter::reconcile)
+    }
     BackHandler(tab != Tab.HOME && editor == null) { tab = Tab.HOME }
     fun open(kind: Editor, id: String? = null) {
         if (busy) return
@@ -201,7 +201,7 @@ private fun Finora(model: TrackerModel) {
             }
         } else if (!settingsOpen) {
             HorizontalPager(pager, modifier = content, pageSpacing = 8.dp) { page ->
-                val month = firstMonth.plusMonths(page.toLong())
+                val month = FIRST_MONTH.plusMonths(page.toLong())
                 val summary = remember(data, month) { data.month(month) }
                 key(tab) {
                     val spending = if (tab == Tab.HOME) {
@@ -212,9 +212,8 @@ private fun Finora(model: TrackerModel) {
                     } else emptyList()
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = spacing) {
                         item {
-                            MonthSelector(month) { target ->
-                                val index = firstMonth.until(target, ChronoUnit.MONTHS).toInt()
-                                scope.launch { pager.animateScrollToPage(index) }
+                            MonthSelector(month, currentMonth) { target ->
+                                scope.launch { pager.animateScrollToPage(target.pageIndex()) }
                             }
                         }
                         when (tab) {
@@ -237,15 +236,17 @@ private fun Finora(model: TrackerModel) {
                 close()
             }
         }
-        val selectedMonth = firstMonth.plusMonths(pager.currentPage.toLong())
+        val selectedMonth = FIRST_MONTH.plusMonths(pager.currentPage.toLong())
         when (editor) {
-            Editor.ENTRY -> EntryEditor(data, data.entries.find { it.id == editingId }, selectedMonth, ::close, save)
-            Editor.ACCOUNT -> AccountEditor(data, data.accounts.find { it.id == editingId }, ::close, save) { id ->
+            Editor.ENTRY -> EntryEditor(
+                data, data.entries.find { it.id == editingId }, selectedMonth.defaultDate(today), ::close, save
+            )
+            Editor.ACCOUNT -> AccountEditor(data, data.accountsById[editingId], ::close, save) { id ->
                 filter.reset(selectedAccount = id)
                 tab = Tab.HISTORY
                 close()
             }
-            Editor.CATEGORY -> CategoryEditor(data, data.categories.find { it.id == editingId }, ::close, save)
+            Editor.CATEGORY -> CategoryEditor(data, data.categoriesById[editingId], ::close, save)
             Editor.BUDGET -> BudgetEditor(data, data.budgets.find { it.id == editingId }, selectedMonth, today, ::close, save)
             Editor.BUDGET_MANAGER -> BudgetManager(data.budgets, ::close) { editBudget(it) }
             Editor.SETTINGS -> SettingsScreen(
@@ -255,7 +256,7 @@ private fun Finora(model: TrackerModel) {
                 onImport = {
                     importCsv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
                 },
-                onBackup = { backup.launch("$appName-${LocalDate.now()}.json") },
+                onBackup = { backup.launch("$appName-$today.json") },
                 onRestore = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
             )
             null -> Unit
@@ -274,16 +275,20 @@ private fun Finora(model: TrackerModel) {
 }
 
 @Composable
-private fun MonthSelector(month: YearMonth, change: (YearMonth) -> Unit) {
+private fun MonthSelector(month: YearMonth, currentMonth: YearMonth, change: (YearMonth) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, CircleShape),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = { change(month.minusMonths(1)) }) { Icon(Icons.Rounded.ChevronLeft, "Previous month") }
-        TextButton(onClick = { change(YearMonth.now()) }) {
+        IconButton(onClick = { change(month.minusMonths(1)) }, enabled = month > FIRST_MONTH) {
+            Icon(Icons.Rounded.ChevronLeft, "Previous month")
+        }
+        TextButton(onClick = { change(currentMonth) }) {
             Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), fontSize = 16.sp)
         }
-        IconButton(onClick = { change(month.plusMonths(1)) }) { Icon(Icons.Rounded.ChevronRight, "Next month") }
+        IconButton(onClick = { change(month.plusMonths(1)) }, enabled = month < LAST_MONTH) {
+            Icon(Icons.Rounded.ChevronRight, "Next month")
+        }
     }
 }
