@@ -83,7 +83,7 @@ private enum class Tab(val title: String, val icon: ImageVector) {
     ACCOUNTS("Accounts", Icons.Rounded.AccountBalanceWallet)
 }
 
-enum class Editor { ENTRY, BUDGET, ACCOUNT, CATEGORY, SETTINGS }
+enum class Editor { ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CATEGORY, SETTINGS }
 
 @Composable
 private fun Finora(model: TrackerModel) {
@@ -202,11 +202,14 @@ private fun Finora(model: TrackerModel) {
         } else if (!settingsOpen) {
             HorizontalPager(pager, modifier = content, pageSpacing = 8.dp) { page ->
                 val month = firstMonth.plusMonths(page.toLong())
-                val summary = remember(data, month, today) { data.month(month, today) }
+                val summary = remember(data, month) { data.month(month) }
                 key(tab) {
                     val spending = if (tab == Tab.HOME) {
                         remember(data, month, today) { data.spendingChart(month, today) }
                     } else null
+                    val budgetProgress = if (tab == Tab.BUDGETS || (tab == Tab.HOME && preferences.showBudget)) {
+                        remember(data, month, today) { data.budgetProgress(month, today) }
+                    } else emptyList()
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = spacing) {
                         item {
                             MonthSelector(month) { target ->
@@ -216,11 +219,11 @@ private fun Finora(model: TrackerModel) {
                         }
                         when (tab) {
                             Tab.HOME -> home(
-                                data, summary, balances.values.sum(), preferences, spending,
-                                { open(Editor.ENTRY) }, editEntry, editBudget, ::showHistory
+                                data, summary, balances.values.sum(), preferences, spending, budgetProgress,
+                                { open(Editor.ENTRY) }, editEntry, editBudget, { tab = Tab.BUDGETS }, ::showHistory
                             )
                             Tab.HISTORY -> history(data, summary, filter, editEntry)
-                            Tab.BUDGETS -> budgets(data, summary, editBudget, ::showHistory)
+                            Tab.BUDGETS -> budgets(data, summary, budgetProgress, editBudget, { open(Editor.BUDGET_MANAGER) }, ::showHistory)
                             Tab.ACCOUNTS -> Unit
                         }
                     }
@@ -234,15 +237,17 @@ private fun Finora(model: TrackerModel) {
                 close()
             }
         }
+        val selectedMonth = firstMonth.plusMonths(pager.currentPage.toLong())
         when (editor) {
-            Editor.ENTRY -> EntryEditor(data, data.entries.find { it.id == editingId }, firstMonth.plusMonths(pager.currentPage.toLong()), ::close, save)
+            Editor.ENTRY -> EntryEditor(data, data.entries.find { it.id == editingId }, selectedMonth, ::close, save)
             Editor.ACCOUNT -> AccountEditor(data, data.accounts.find { it.id == editingId }, ::close, save) { id ->
                 filter.reset(selectedAccount = id)
                 tab = Tab.HISTORY
                 close()
             }
             Editor.CATEGORY -> CategoryEditor(data, data.categories.find { it.id == editingId }, ::close, save)
-            Editor.BUDGET -> BudgetEditor(data, editingId, ::close, save)
+            Editor.BUDGET -> BudgetEditor(data, data.budgets.find { it.id == editingId }, selectedMonth, today, ::close, save)
+            Editor.BUDGET_MANAGER -> BudgetManager(data.budgets, ::close) { editBudget(it) }
             Editor.SETTINGS -> SettingsScreen(
                 padding = padding,
                 accounts = data.accounts,

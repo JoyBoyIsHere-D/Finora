@@ -9,6 +9,41 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
 import androidx.room.withTransaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+private val budgetMigration = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Budget RENAME TO LegacyBudget")
+        db.execSQL(
+            """
+            CREATE TABLE Budget (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, `limit` INTEGER NOT NULL,
+                startDay INTEGER NOT NULL, endDay INTEGER, frequency TEXT NOT NULL,
+                categoryMode TEXT NOT NULL, categoryIds TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        val converter = BudgetCategoryConverter()
+        db.query(
+            "SELECT b.scope, b.`limit`, c.name FROM LegacyBudget b LEFT JOIN Category c ON c.id = b.scope ORDER BY b.rowid"
+        ).use { rows ->
+            while (rows.moveToNext()) {
+                val scope = rows.getString(0)
+                val budget = legacyBudget(scope, rows.getLong(1), if (rows.isNull(2)) null else rows.getString(2))
+                db.execSQL(
+                    "INSERT INTO Budget (id, name, `limit`, startDay, endDay, frequency, categoryMode, categoryIds) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any?>(
+                        budget.id, budget.name, budget.limit, budget.startDay, budget.endDay,
+                        budget.frequency.name, budget.categoryMode.name, converter.encode(budget.categoryIds)
+                    )
+                )
+            }
+        }
+        db.execSQL("DROP TABLE LegacyBudget")
+    }
+}
 
 @Dao
 interface LedgerDao {
@@ -23,7 +58,7 @@ interface LedgerDao {
     @Upsert suspend fun saveBudgets(items: List<Budget>)
 
     @Query("DELETE FROM Entry WHERE id = :id") suspend fun deleteEntry(id: String)
-    @Query("DELETE FROM Budget WHERE scope = :scope") suspend fun deleteBudget(scope: String)
+    @Query("DELETE FROM Budget WHERE id = :id") suspend fun deleteBudget(id: String)
 
     @Query("DELETE FROM Entry") suspend fun clearEntries()
     @Query("DELETE FROM Budget") suspend fun clearBudgets()
@@ -33,7 +68,7 @@ interface LedgerDao {
 
 @Database(
     entities = [Account::class, Category::class, Entry::class, Budget::class],
-    version = 2,
+    version = 3,
     autoMigrations = [AutoMigration(from = 1, to = 2)]
 )
 abstract class SprigDatabase : RoomDatabase() {
@@ -45,7 +80,7 @@ abstract class SprigDatabase : RoomDatabase() {
         fun get(context: Context): SprigDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, SprigDatabase::class.java, "sprig.db"
-            ).build().also { instance = it }
+            ).addMigrations(budgetMigration).build().also { instance = it }
         }
     }
 }
@@ -59,7 +94,7 @@ class LedgerStore(private val database: SprigDatabase) {
     }
 
     private suspend fun snapshot() =
-        Ledger(1, dao.accounts(), dao.categories(), dao.entries(), dao.budgets())
+        Ledger(LEDGER_VERSION, dao.accounts(), dao.categories(), dao.entries(), dao.budgets())
 
     private suspend fun insert(data: Ledger) {
         dao.saveAccounts(data.accounts)

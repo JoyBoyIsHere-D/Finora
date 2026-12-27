@@ -111,14 +111,20 @@ internal fun PickerButton(
 }
 
 @Composable
-fun AmountField(text: String, update: (String) -> Unit, opening: Boolean = false, autoFocus: Boolean = false) {
+fun AmountField(
+    text: String,
+    update: (String) -> Unit,
+    opening: Boolean = false,
+    autoFocus: Boolean = false,
+    label: String = if (opening) "Opening balance" else "Amount"
+) {
     val focus = remember { FocusRequester() }
     if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
     val parsed = parseAmount(text)
     val invalid = text.isNotEmpty() && (parsed == null || (!opening && parsed <= 0))
     OutlinedTextField(
         value = text, onValueChange = update, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        label = { Text(if (opening) "Opening balance" else "Amount") },
+        label = { Text(label) },
         prefix = { Text("₹ ") }, isError = invalid,
         keyboardOptions = KeyboardOptions(keyboardType = if (opening) KeyboardType.Text else KeyboardType.Decimal),
         textStyle = MaterialTheme.typography.headlineSmall,

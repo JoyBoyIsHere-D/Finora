@@ -73,7 +73,7 @@ fun SettingsScreen(
         }
         item {
             Group("Home screen") {
-                Toggle(Icons.Rounded.AccountBalanceWallet, "Monthly budget", prefs.showBudget) {
+                Toggle(Icons.Rounded.AccountBalanceWallet, "Budgets", prefs.showBudget) {
                     onChange(prefs.copy(showBudget = it))
                 }
                 Toggle(Icons.Rounded.DonutLarge, "Spending by category", prefs.showBreakdown) {

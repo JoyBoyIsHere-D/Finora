@@ -84,7 +84,7 @@ class TrackerModel(application: Application) : AndroidViewModel(application) {
     fun preview(uri: Uri) = runTask("Couldn’t read a valid $appName backup.") {
         _restorePreview.value = withContext(Dispatchers.IO) {
             val text = requireNotNull(resolver.openInputStream(uri)).bufferedReader().use { it.readText() }
-            Json.decodeFromString<Ledger>(text).also { it.validate() }
+            decodeLedgerBackup(text)
         }
     }
 

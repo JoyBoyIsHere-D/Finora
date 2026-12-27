@@ -58,9 +58,7 @@ data class Entry(
     fun involves(id: String) = account == id || destination == id
 }
 
-@Serializable
-@Entity
-data class Budget(@PrimaryKey val scope: String, val limit: Long)
+const val LEDGER_VERSION = 2
 
 @Serializable
 data class Ledger(
@@ -71,7 +69,7 @@ data class Ledger(
     val budgets: List<Budget>
 ) {
     fun validate() {
-        require(version == 1 && accounts.isNotEmpty() && categories.isNotEmpty())
+        require(version == LEDGER_VERSION && accounts.isNotEmpty() && categories.isNotEmpty())
         val accountIds = accounts.map { it.id }.toSet()
         val categoryIds = categories.map { it.id }.toSet()
         require(accountIds.size == accounts.size && categoryIds.size == categories.size)
@@ -90,8 +88,16 @@ data class Ledger(
                 require(it.destination == null && it.category in categoryIds)
             }
         }
-        require(budgets.distinctBy { it.scope }.size == budgets.size)
-        require(budgets.all { (it.scope == OVERALL || it.scope in categoryIds) && it.limit in 1..MAX_PAISE })
+        require(budgets.distinctBy { it.id }.size == budgets.size)
+        budgets.forEach { budget ->
+            require(budget.id.isNotBlank() && budget.name.isNotBlank() && budget.limit in 1..MAX_PAISE)
+            require(budget.start.year in 1900..2100)
+            val end = budget.end
+            require(end != null || budget.frequency != BudgetFrequency.ONE_TIME)
+            require(end == null || (end.year in 1900..2100 && end >= budget.start))
+            require(categoryIds.containsAll(budget.categoryIds))
+            require(budget.categoryIds.isEmpty() == (budget.categoryMode == BudgetCategoryMode.ALL))
+        }
     }
 
     fun balances(): Map<String, Long> {
@@ -105,11 +111,23 @@ data class Ledger(
         return totals
     }
 
-    fun month(period: YearMonth, today: LocalDate = LocalDate.now()): Summary {
+    fun month(period: YearMonth): Summary {
         val start = period.atDay(1).toEpochDay()
         val end = period.atEndOfMonth().toEpochDay()
-        val days = (end - maxOf(today.toEpochDay(), start) + 1).coerceAtLeast(0)
-        return Summary(entries.filter { it.day in start..end }, days.toInt())
+        return Summary(entries.filter { it.day in start..end })
+    }
+
+    fun budgetProgress(month: YearMonth, today: LocalDate): List<BudgetProgress> {
+        val expenses = entries.filter(Entry::countsTowardBudget)
+        return budgets.flatMap { budget ->
+            val periods = budget.periodsIn(month)
+            if (periods.isEmpty()) return@flatMap emptyList()
+            val matching = expenses.filter { budget.matchesCategory(it.category) }
+            periods.map { period ->
+                val days = period.start.toEpochDay()..period.end.toEpochDay()
+                BudgetProgress(budget, period, matching.filter { it.day in days }.sumOf { it.amount }, today)
+            }
+        }.sortedWith(compareBy<BudgetProgress> { today !in it.period }.thenBy { it.period.start })
     }
 
     fun spendingChart(month: YearMonth, today: LocalDate): DailySpending? {
@@ -131,7 +149,7 @@ data class Ledger(
 
     companion object {
         fun initial() = Ledger(
-            version = 1,
+            version = LEDGER_VERSION,
             accounts = listOf(Account(newId(), "Cash", 0)),
             categories = listOf(
                 "Food" to "food", "Groceries" to "cart", "Transport" to "travel",
@@ -146,7 +164,7 @@ data class Ledger(
 
 data class DailySpending(val start: LocalDate, val totals: List<Long>, val endsToday: Boolean)
 
-class Summary(val entries: List<Entry>, val daysLeft: Int = 0) {
+class Summary(val entries: List<Entry>) {
     val income = entries.filter {
         it.kind == Kind.INCOME && !it.pending && it.type != EntryType.BALANCE_CORRECTION
     }.sumOf { it.amount }
@@ -154,12 +172,6 @@ class Summary(val entries: List<Entry>, val daysLeft: Int = 0) {
         .groupBy { requireNotNull(it.category) }
         .mapValues { (_, items) -> items.sumOf { it.amount } }
     val spent = spending.values.sum()
-    fun spentFor(scope: String) = if (scope == OVERALL) spent else spending[scope] ?: 0L
-
-    fun dailyAllowance(budget: Budget): Long? {
-        if (daysLeft == 0) return null
-        return (budget.limit - spentFor(budget.scope)).coerceAtLeast(0) / daysLeft
-    }
 }
 
 fun parseAmount(text: String): Long? {

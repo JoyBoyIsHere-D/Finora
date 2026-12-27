@@ -16,11 +16,11 @@ class LedgerTest {
     private val transfer = Entry("b", Kind.TRANSFER, 30000, "bank", "cash", null, "", day, 2)
     private val income = Entry("c", Kind.INCOME, 50000, "bank", null, "pay", "", day, 3)
     private val ledger = Ledger(
-        1,
+        LEDGER_VERSION,
         listOf(Account("bank", "Bank", 100000), Account("cash", "Cash", 0)),
         listOf(Category("food", "Food", "food"), Category("pay", "Salary", "work")),
         listOf(expense, transfer, income),
-        listOf(Budget(OVERALL, 500000), Budget("food", 10000))
+        listOf(legacyBudget(OVERALL, 500000, null), legacyBudget("food", 10000, "Food"))
     )
 
     @Test fun amountsUseExactPaise() {
@@ -53,8 +53,8 @@ class LedgerTest {
         val summary = ledger.month(month)
         assertEquals(mapOf("bank" to 120000L, "cash" to 17450L), ledger.balances())
         assertEquals(50000L, summary.income)
-        assertEquals(12550L, summary.spentFor(OVERALL))
-        assertEquals(12550L, summary.spentFor("food"))
+        assertEquals(12550L, summary.spent)
+        assertEquals(12550L, summary.spending["food"])
     }
 
     @Test fun firstDayOfNewYearStartsNewBudgetPeriod() {
@@ -66,13 +66,13 @@ class LedgerTest {
 
     @Test fun allowanceIncludesTodayAndNeverSuggestsSpendingOverBudget() {
         val today = LocalDate.of(2026, 12, 26)
-        val summary = ledger.month(month, today)
-        assertEquals(6, summary.daysLeft)
-        assertEquals(81241L, summary.dailyAllowance(Budget(OVERALL, 500000)))
-        assertEquals(0L, summary.dailyAllowance(Budget("food", 10000)))
-        assertEquals(1, ledger.month(month, today.plusDays(5)).daysLeft)
-        assertEquals(29, ledger.month(YearMonth.of(2028, 2), today).daysLeft)
-        assertNull(ledger.month(month.minusMonths(1), today).dailyAllowance(Budget(OVERALL, 1000)))
+        val budgets = ledger.budgetProgress(month, today)
+        assertEquals(6L, budgets[0].daysLeft)
+        assertEquals(81241L, budgets[0].dailyAllowance)
+        assertEquals(0L, budgets[1].dailyAllowance)
+        assertEquals(1L, ledger.budgetProgress(month, today.plusDays(5)).first().daysLeft)
+        assertEquals(29L, ledger.budgetProgress(YearMonth.of(2028, 2), today).first().daysLeft)
+        assertNull(ledger.budgetProgress(month.minusMonths(1), today).first().dailyAllowance)
     }
 
     @Test fun rollingChartCrossesYearBoundaryAndCountsOnlyPostedExpenses() {
@@ -133,8 +133,8 @@ class LedgerTest {
             ledger.copy(entries = listOf(expense, expense)),
             ledger.copy(categories = emptyList()),
             ledger.copy(accounts = ledger.accounts.drop(1)),
-            ledger.copy(budgets = listOf(Budget("unknown", 1))),
-            ledger.copy(version = 2)
+            ledger.copy(budgets = listOf(legacyBudget("unknown", 1, "Unknown"))),
+            ledger.copy(version = 3)
         ).forEach { invalid ->
             assertThrows(IllegalArgumentException::class.java) { invalid.validate() }
         }

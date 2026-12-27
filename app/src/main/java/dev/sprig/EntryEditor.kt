@@ -98,16 +98,26 @@ fun EntryEditor(data: Ledger, entry: Entry?, month: YearMonth, dismiss: () -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateButton(date: LocalDate, change: (LocalDate) -> Unit) {
+fun DateButton(
+    date: LocalDate?,
+    label: String? = null,
+    initialDate: LocalDate = date ?: LocalDate.now(),
+    change: (LocalDate) -> Unit
+) {
     var open by rememberSaveable { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) {
-        Icon(Icons.Rounded.DateRange, null)
-        Spacer(Modifier.width(8.dp))
-        Text(LocalPreferences.current.dateStyle.format(date))
+    val formatted = date?.let { LocalPreferences.current.dateStyle.format(it) }
+    if (label != null) {
+        PickerButton(label = label, value = formatted ?: "No end date", enabled = true) { open = true }
+    } else {
+        TextButton(onClick = { open = true }) {
+            Icon(Icons.Rounded.DateRange, null)
+            Spacer(Modifier.width(8.dp))
+            Text(formatted.orEmpty())
+        }
     }
     if (open) {
         val state = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         )
         DatePickerDialog(
             onDismissRequest = { open = false },

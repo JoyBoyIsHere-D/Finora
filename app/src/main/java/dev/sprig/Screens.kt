@@ -1,14 +1,20 @@
 package dev.sprig
 
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 
 fun LazyListScope.home(
     data: Ledger,
@@ -16,19 +22,24 @@ fun LazyListScope.home(
     total: Long,
     preferences: Preferences,
     spending: DailySpending?,
+    budgetProgress: List<BudgetProgress>,
     addEntry: () -> Unit,
     editEntry: (String) -> Unit,
     editBudget: (String?) -> Unit,
+    showBudgets: () -> Unit,
     showHistory: (String?) -> Unit
 ) {
-    val overall = data.budgets.find { it.scope == OVERALL }
     item { BalanceCard(total, summary) }
     if (preferences.showBudget) item {
         Panel {
-            if (overall != null) {
-                BudgetLine("Monthly budget", overall, summary) { editBudget(OVERALL) }
+            if (budgetProgress.isNotEmpty()) {
+                Heading("Budgets", "See all", showBudgets)
+                budgetProgress.take(2).forEachIndexed { index, progress ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BudgetLine(progress, data.categories) { editBudget(progress.budget.id) }
+                }
             } else {
-                Heading("Monthly budget", "Set budget") { editBudget(OVERALL) }
+                Heading("Budgets", "Add budget") { editBudget(null) }
             }
         }
     }
@@ -48,20 +59,29 @@ fun LazyListScope.home(
 fun LazyListScope.budgets(
     data: Ledger,
     summary: Summary,
+    budgetProgress: List<BudgetProgress>,
     editBudget: (String?) -> Unit,
+    manageBudgets: () -> Unit,
     showHistory: (String?) -> Unit
 ) {
     item {
-        Panel {
-            Heading("Monthly limits", "Add limit") { editBudget(null) }
-            if (data.budgets.isEmpty()) Text("Set a spending limit for all expenses or a category.", color = Muted)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = { editBudget(null) }, modifier = Modifier.weight(1f)) { Text("Add budget") }
+            if (data.budgets.isNotEmpty()) {
+                OutlinedButton(onClick = manageBudgets, modifier = Modifier.weight(1f)) { Text("Manage budgets") }
+            }
         }
     }
-    items(data.budgets.sortedBy { it.scope != OVERALL }, key = { "budget-${it.scope}" }) { limit ->
-        val category = data.categories.find { it.id == limit.scope }
+    if (budgetProgress.isEmpty()) item {
+        Panel { Text("No budgets for this month.", color = Muted, style = MaterialTheme.typography.bodyMedium) }
+    }
+    items(budgetProgress, key = { "budget-${it.budget.id}-${it.period.start}" }) { progress ->
         Panel {
-            BudgetLine(category?.name ?: "All spending", limit, summary, category?.badge()) {
-                editBudget(limit.scope)
+            BudgetLine(progress, data.categories) {
+                editBudget(progress.budget.id)
             }
         }
     }

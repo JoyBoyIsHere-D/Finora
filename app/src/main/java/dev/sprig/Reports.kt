@@ -1,6 +1,7 @@
 package dev.sprig
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -8,15 +9,19 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -140,30 +145,73 @@ private fun Filters(data: Ledger, filter: HistoryFilter, totals: Summary) = with
 }
 
 @Composable
-fun BudgetLine(name: String, budget: Budget, summary: Summary, badge: Badge? = null, edit: () -> Unit) {
-    val spent = summary.spentFor(budget.scope)
-    val remaining = budget.limit - spent
+fun BudgetLine(progress: BudgetProgress, categories: List<Category>, edit: () -> Unit) {
+    val (budget, period, spent, today) = progress
+    val remaining = progress.remaining
     val tone = if (remaining < 0) Coral else Positive
+    val dates = LocalPreferences.current.dateStyle
+    val category = categories.find { budget.categoryIds.singleOrNull() == it.id }
+    val categoryLabel = when (budget.categoryMode) {
+        BudgetCategoryMode.ALL -> "All categories"
+        BudgetCategoryMode.INCLUDE -> category?.name ?: "${budget.categoryIds.size} included categories"
+        BudgetCategoryMode.EXCLUDE -> category?.let { "Excludes ${it.name}" } ?: "${budget.categoryIds.size} excluded categories"
+    }
+    val status = when {
+        today < period.start -> "Upcoming"
+        today > period.end -> "Ended"
+        else -> null
+    }
+    val typography = MaterialTheme.typography
+    val sameYear = period.start.year == period.end.year
+    val startDate = dates.format(period.start, short = sameYear)
+    val endDate = dates.format(period.end, short = sameYear)
+    val dateRange = if (period.start == period.end) startDate else "$startDate – $endDate"
+    val fraction = (spent.toFloat() / budget.limit).coerceIn(0f, 1f)
     Column(
         Modifier.fillMaxWidth().clickable(onClick = edit).padding(vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            badge?.let { BadgeIcon(it, compact = true) }
-            Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            Text(if (remaining >= 0) "${displayMoney(remaining)} left" else "${displayMoney(-remaining)} over", color = tone, fontSize = 14.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val badge = category?.takeIf { budget.categoryMode == BudgetCategoryMode.INCLUDE }?.badge()
+                ?: Badge(Icons.Rounded.AccountBalanceWallet, MaterialTheme.colorScheme.primary)
+            BadgeIcon(badge)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(budget.name, style = typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    listOfNotNull(status, dateRange, budget.frequency.label).joinToString(" · "),
+                    style = typography.bodySmall, color = Muted
+                )
+            }
+            Icon(Icons.Rounded.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
         }
-        LinearProgressIndicator(
-            progress = { (spent.toFloat() / budget.limit).coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(9.dp), color = tone, trackColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-        Text("${displayMoney(spent)} of ${displayMoney(budget.limit)}", color = Muted, fontSize = 13.sp)
-        summary.dailyAllowance(budget)?.let { allowance ->
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (remaining >= 0) "${displayMoney(remaining)} left" else "${displayMoney(-remaining)} over",
+                style = typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                color = if (remaining < 0) tone else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "${displayMoney(spent)} of ${displayMoney(budget.limit)} spent · $categoryLabel",
+                style = typography.bodySmall, color = Muted
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }
+        ) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(CircleShape).background(tone))
+        }
+        progress.dailyAllowance?.let { allowance ->
             val amount = displayMoney(allowance)
             Text(
-                if (summary.daysLeft == 1) "You can spend $amount today"
-                else "You can spend $amount a day for the remaining ${summary.daysLeft} days",
-                color = tone, fontWeight = FontWeight.Medium, fontSize = 14.sp
+                when {
+                    today < period.start -> "$amount / day once the period starts"
+                    progress.daysLeft == 1L -> "$amount available today"
+                    else -> "$amount / day · ${progress.daysLeft} days left"
+                },
+                color = Muted, style = typography.labelSmall
             )
         }
     }
