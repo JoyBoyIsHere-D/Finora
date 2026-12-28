@@ -232,6 +232,36 @@ class LedgerTest {
         assertThrows(IllegalArgumentException::class.java) { data.validate() }
     }
 
+    @Test fun categoryChoicesUseHistoryAndRespectExplicitOverrides() {
+        val initial = Ledger.initial()
+        fun names(kind: Kind) = initial.categoriesFor(kind).map { it.name }
+        assertTrue("Food" in names(Kind.EXPENSE))
+        assertFalse("Food" in names(Kind.INCOME))
+        assertEquals(listOf("Salary", "Other"), names(Kind.INCOME))
+        assertFalse("Salary" in names(Kind.EXPENSE))
+        assertTrue("Other" in names(Kind.EXPENSE))
+        assertTrue(names(Kind.TRANSFER).isEmpty())
+
+        val mixed = ledger.copy(entries = ledger.entries + income.copy(id = "extra", category = "food"))
+        val food = mixed.categoriesById.getValue("food")
+        assertEquals(CategoryUsage.BOTH, mixed.categoryUsage(food))
+        val restricted = mixed.copy(categories = mixed.categories.map {
+            if (it.id == food.id) it.copy(usage = CategoryUsage.INCOME) else it
+        })
+        assertTrue(restricted.categoriesFor(Kind.EXPENSE).isEmpty())
+        assertEquals(mixed.month(month).spent, restricted.month(month).spent)
+        assertEquals(restricted, decodeLedgerBackup(Json.encodeToString(restricted)))
+        assertEquals(mixed, decodeLedgerBackup(Json.encodeToString(mixed.copy(version = 6))))
+    }
+
+    @Test fun historicalUseOverridesNameHintsAndIgnoresCorrections() {
+        val data = ledger.copy(entries = listOf(
+            income.copy(category = "food"),
+            expense.copy(type = EntryType.BALANCE_CORRECTION)
+        ))
+        assertEquals(CategoryUsage.INCOME, data.categoryUsage(data.categoriesById.getValue("food")))
+    }
+
     @Test fun invalidBackupsCannotReplaceValidData() {
         listOf(
             ledger.copy(entries = listOf(transfer.copy(destination = "bank"))),

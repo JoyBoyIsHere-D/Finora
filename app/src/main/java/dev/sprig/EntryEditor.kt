@@ -51,7 +51,16 @@ fun EntryEditor(
     }
     val source = if (kind == Kind.EXPENSE && credit) card else bank
     var target by rememberSaveable { mutableStateOf(paymentCard ?: entry?.destination.orEmpty()) }
-    var category by rememberSaveable { mutableStateOf(entry?.category.orEmpty()) }
+    var expenseCategory by rememberSaveable {
+        mutableStateOf(entry?.takeIf { it.kind == Kind.EXPENSE }?.category.orEmpty())
+    }
+    var incomeCategory by rememberSaveable {
+        mutableStateOf(entry?.takeIf { it.kind == Kind.INCOME }?.category.orEmpty())
+    }
+    val category = if (kind == Kind.INCOME) incomeCategory else expenseCategory
+    val categories = remember(data, kind) { data.categoriesFor(kind) }
+    val originalCategory = entry?.takeIf { it.kind == kind && it.category == category }
+        ?.let { data.categoriesById[it.category] }
     val transfer = kind == Kind.TRANSFER
     val accounts = data.standardAccounts.map { it.id to it.name }
     val cards = data.activeCards.map { it.id to it.name }
@@ -61,7 +70,7 @@ fun EntryEditor(
     val ready = value != null && value > 0 && when {
         paymentCard != null -> receiver == paymentCard && value <= -balances.getValue(paymentCard)
         transfer -> receiver != null
-        else -> category.isNotEmpty()
+        else -> originalCategory != null || categories.any { it.id == category }
     }
 
     val heading = when {
@@ -106,7 +115,12 @@ fun EntryEditor(
                 if (value != null && value > owed) Text("Payment exceeds outstanding balance.", color = Coral)
             }
         } else {
-            CategoryPicker(category, data.categories) { category = it }
+            CategoryPicker(category, categories, current = originalCategory) {
+                if (kind == Kind.INCOME) incomeCategory = it else expenseCategory = it
+            }
+            if (categories.isEmpty()) {
+                Text("Set a category to ${kind.label} or Both in Accounts → Categories.", color = Muted)
+            }
             if (kind == Kind.EXPENSE && cards.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(!credit, { credit = false }, label = { Text("Account") })

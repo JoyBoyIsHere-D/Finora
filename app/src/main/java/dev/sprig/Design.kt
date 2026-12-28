@@ -2,6 +2,7 @@ package dev.sprig
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -20,9 +21,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -72,6 +75,32 @@ fun categoryBadge(symbol: String): Badge {
 private val MutedBadge = Color(0xFF81958B)
 
 fun Category.badge() = categoryBadge(symbol)
+
+@Composable
+internal fun CategoryChoiceIcon(
+    badge: Badge,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    diameter: Dp = 48.dp
+) {
+    val glyph = requireNotNull(badge.emoji)
+    val outline = if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier
+    Box(
+        modifier.size(diameter)
+            .background(badge.color.copy(alpha = if (selected) 0.28f else 0.16f), CircleShape)
+            .then(outline),
+        contentAlignment = Alignment.Center
+    ) {
+        // Scale the emoji with its fixed-size circle, independently of the category label.
+        val size = with(LocalDensity.current) {
+            (diameter * if (glyph.startsWith("#")) 0.29f else 0.60f).toSp()
+        }
+        Text(
+            glyph, Modifier.clearAndSetSemantics {},
+            fontSize = size, lineHeight = size, maxLines = 1, color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
 
 @Composable
 fun BadgeIcon(badge: Badge, compact: Boolean = false) {
@@ -137,7 +166,15 @@ fun BalanceCard(balances: HomeBalances, summary: Summary) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(background)) {
         Landscape(Modifier.align(Alignment.TopEnd).size(146.dp, 112.dp), dark)
         Column(Modifier.padding(20.dp)) {
-            Text("Total balance", color = Color(0xFFCBE4DA), fontSize = 14.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Total balance", color = Color(0xFFCBE4DA), fontSize = 14.sp)
+                if (balances.isNegative) {
+                    Icon(
+                        Icons.Rounded.Flag, "Negative cash and bank balance",
+                        modifier = Modifier.size(18.dp), tint = Color(0xFFFF9287)
+                    )
+                }
+            }
             val amount = displayMoney(balances.cashAndBank)
             Text(
                 amount, color = Color.White, fontWeight = FontWeight.SemiBold,

@@ -39,6 +39,17 @@ class CreditCardTest {
         assertEquals(1_801L, paid.month(month).spent)
     }
 
+    @Test fun negativeFlagOnlyConsidersCombinedCashAndBank() {
+        fun negative(cash: Long): Boolean {
+            val updated = ledger.copy(accounts = ledger.accounts + Account("cash", "Cash", cash))
+            return updated.homeBalances(updated.balances()).isNegative
+        }
+        assertEquals(false, negative(-99_299))
+        assertEquals(false, negative(-99_300))
+        assertEquals(true, negative(-99_301))
+        assertEquals(true, HomeBalances(-1, 0).isNegative)
+    }
+
     @Test fun paymentsReduceDebtWithoutDoubleCountingPurchases() {
         ledger.validate()
         assertEquals(mapOf("bank" to 99_300L, "a" to -1_001L, "b" to 0L), ledger.balances())

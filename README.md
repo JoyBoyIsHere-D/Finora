@@ -50,7 +50,7 @@ Use the keypad to add, subtract, multiply or divide. The result updates as you t
 
 | Home figure | What it includes |
 | --- | --- |
-| **Total balance** | Cash and bank balances across all dates. Buying on credit leaves this figure unchanged. |
+| **Total balance** | Cash and bank balances across all dates. A small red flag appears only when their combined balance is below zero. Credit card debt does not trigger it. |
 | **−₹2,455 Credit** (example) | Total outstanding debt across active cards. The line disappears when nothing is owed. |
 | **Spent** | Cash, bank and card purchases for the selected month. Bill payments are transfers and do not add to spending. |
 
@@ -88,7 +88,9 @@ The choice applies to that budget’s progress and daily allowance. A ₹1,000 c
 
 One-time budgets include the end date. Weekly, monthly and yearly budgets reset each cycle and can repeat indefinitely or stop on a chosen date. A period appears in every month it overlaps with one spending total for the entire period. Overlapping budgets count matching expenses independently. The daily allowance divides the remaining amount by days left, including today, rounded down to whole paise. Use **Manage budgets** to find a budget outside the selected month. Tap a category in the spending breakdown to see its activity.
 
-Under **Accounts → Categories**, each category has a unique icon. The editor offers unused icons and keeps the current one available when editing. Finora repairs duplicate icons automatically and provides numbered badges if all 36 emoji are in use.
+In **Accounts → Categories**, tap a category and choose **Show for → Expense, Income or Both**. The transaction picker shows categories for the selected type. Finora uses past transactions and category names to suggest a type for existing and imported categories. Other is shared by default. Saving a choice overrides the suggestion without changing historical entries.
+
+Each category has a unique icon. The editor offers unused icons and keeps the current one available when editing. Finora repairs duplicate icons automatically and provides numbered badges if all 36 emoji are in use.
 
 On upgrade, Finora combines these pairs when both categories exist. Transactions and budget filters move to the retained category, so a filter that previously matched only one side now covers both.
 
@@ -100,7 +102,7 @@ On upgrade, Finora combines these pairs when both categories exist. Transactions
 
 ## Back up and restore
 
-Use **Settings → Save backup** to export a plain-text JSON file. Keep it private. **Restore backup** checks the file and asks before replacing the current ledger. Backups include cards, archive status, categories, transactions and budgets. Finora reads backup versions 1–6 and applies the category cleanup to versions 1–4.
+Use **Settings → Save backup** to export a plain-text JSON file. Keep it private. **Restore backup** checks the file and asks before replacing the current ledger. Backups include cards, archive status, categories, transactions and budgets. Finora reads backup versions 1–7 and applies the category cleanup to versions 1–4.
 
 ## Customize Finora
 

@@ -1,14 +1,20 @@
 package dev.sprig
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -77,33 +83,42 @@ fun AccountEditor(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryEditor(data: Ledger, category: Category?, dismiss: () -> Unit, save: SaveChange) {
     var name by rememberSaveable { mutableStateOf(category?.name.orEmpty()) }
     val options = remember(data.categories, category) { availableSymbols(data.categories, category) }
     var symbol by rememberSaveable { mutableStateOf(category?.symbol ?: options.first()) }
+    var usage by rememberSaveable {
+        mutableStateOf(category?.let(data::categoryUsage) ?: CategoryUsage.EXPENSE)
+    }
     val nameKey = name.trim().ledgerNameKey()
     val duplicate = data.categories.any { it.id != category?.id && it.name.ledgerNameKey() == nameKey }
     Sheet(if (category == null) "Add category" else "Edit category", dismiss) {
         NameField(name, duplicate) { name = it }
+        Picker("Show for", usage.name, CategoryUsage.entries.map { it.name to it.label }) {
+            usage = CategoryUsage.valueOf(it)
+        }
         Text("Available icons", style = MaterialTheme.typography.titleSmall)
-        options.chunked(6).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                row.forEach { key ->
-                    val badge = categoryBadge(key)
-                    FilledTonalIconToggleButton(
-                        checked = symbol == key, onCheckedChange = { symbol = key },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            .semantics { contentDescription = requireNotNull(badge.emoji) }
-                    ) { BadgeIcon(badge, compact = true) }
-                }
-                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            options.forEach { key ->
+                val badge = categoryBadge(key)
+                CategoryChoiceIcon(
+                    badge, selected = symbol == key,
+                    modifier = Modifier.clip(CircleShape)
+                        .selectable(symbol == key, role = Role.RadioButton) { symbol = key }
+                        .semantics { contentDescription = requireNotNull(badge.emoji) }
+                )
             }
         }
         Actions(
             enabled = name.isNotBlank() && !duplicate && symbol in options,
             onSave = {
-                val updated = Category(category?.id ?: newId(), name.trim(), symbol)
+                val updated = Category(category?.id ?: newId(), name.trim(), symbol, usage)
                 save(LedgerChange.SaveCategory(updated))
             }
         )

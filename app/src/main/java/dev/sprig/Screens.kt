@@ -121,7 +121,7 @@ fun LazyListScope.accounts(
         Panel {
             Heading("Categories", "Add category") { open(Editor.CATEGORY, null) }
             data.categories.forEach { category ->
-                DetailRow(category.badge(), category.name, null, { open(Editor.CATEGORY, category.id) }) {
+                DetailRow(category.badge(), category.name, data.categoryUsage(category).label, { open(Editor.CATEGORY, category.id) }) {
                     Icon(Icons.Rounded.ChevronRight, null, tint = Muted)
                 }
             }

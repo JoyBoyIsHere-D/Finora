@@ -1,12 +1,10 @@
 package dev.sprig
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
@@ -14,8 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -27,10 +25,12 @@ fun CategoryPicker(
     modifier: Modifier = Modifier,
     label: String = "Category",
     extraOption: Pair<String, String>? = null,
+    current: Category? = null,
     onSelect: (String) -> Unit
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val category = categories.find { it.id == selected }
+    // Keep an existing entry readable after its category is restricted to a different kind.
+    val category = categories.find { it.id == selected } ?: current?.takeIf { it.id == selected }
     PickerButton(
         label = label,
         value = category?.name ?: extraOption?.takeIf { it.first == selected }?.second ?: "Choose",
@@ -80,18 +80,16 @@ fun CategoryPicker(
                             val isSelected = selected == item.id
                             val colors = MaterialTheme.colorScheme
                             Column(
-                                Modifier.clip(RoundedCornerShape(14.dp))
-                                    .background(if (isSelected) colors.secondaryContainer else colors.surface)
-                                    .selectable(isSelected, role = Role.RadioButton) { select(item.id) }
-                                    .defaultMinSize(minHeight = 90.dp)
-                                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                                Modifier.selectable(isSelected, role = Role.RadioButton) { select(item.id) }
+                                    .padding(vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                BadgeIcon(item.badge())
+                                CategoryChoiceIcon(item.badge(), selected = isSelected, diameter = 54.dp)
                                 Text(
                                     item.name,
-                                    color = if (isSelected) colors.onSecondaryContainer else colors.onSurface,
+                                    color = if (isSelected) colors.primary else colors.onSurface,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     style = MaterialTheme.typography.labelLarge,
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,

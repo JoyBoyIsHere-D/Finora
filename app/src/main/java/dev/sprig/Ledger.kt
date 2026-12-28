@@ -52,8 +52,19 @@ data class Account(
 data class Category(
     @PrimaryKey val id: String,
     val name: String,
-    val symbol: String
+    val symbol: String,
+    val usage: CategoryUsage? = null
 )
+
+enum class CategoryUsage(val label: String) {
+    EXPENSE("Expense"), INCOME("Income"), BOTH("Both");
+
+    fun accepts(kind: Kind): Boolean = when (kind) {
+        Kind.EXPENSE -> this != INCOME
+        Kind.INCOME -> this != EXPENSE
+        Kind.TRANSFER -> false
+    }
+}
 
 @Serializable
 @Entity
@@ -81,7 +92,7 @@ data class Entry(
 
 enum class CardRemoval { DELETE, ARCHIVE, DEBT, SURPLUS, PENDING }
 
-const val LEDGER_VERSION = 6
+const val LEDGER_VERSION = 7
 
 @Serializable
 data class Ledger(
@@ -97,6 +108,38 @@ data class Ledger(
     val activeCards by lazy { accounts.filter { it.isCard && !it.archived } }
     val archivedCards by lazy { accounts.filter { it.isCard && it.archived } }
     val categoriesById by lazy { categories.associateBy { it.id } }
+
+    // Legacy and imported categories have no explicit usage. Scan history once per snapshot.
+    private val inferredUsage by lazy {
+        val usage = mutableMapOf<String, CategoryUsage>()
+        for (entry in entries) {
+            val id = entry.category ?: continue
+            if (entry.type == EntryType.BALANCE_CORRECTION) continue
+            val kind = when (entry.kind) {
+                Kind.INCOME -> CategoryUsage.INCOME
+                Kind.EXPENSE -> CategoryUsage.EXPENSE
+                Kind.TRANSFER -> continue
+            }
+            val previous = usage[id]
+            usage[id] = if (previous == null || previous == kind) kind else CategoryUsage.BOTH
+        }
+        usage
+    }
+
+    fun categoryUsage(category: Category): CategoryUsage {
+        category.usage?.let { return it }
+        val name = category.name.substringBefore(" / ").trim().ledgerNameKey()
+        if (name == "other") return CategoryUsage.BOTH
+        inferredUsage[category.id]?.let { return it }
+        return when (name) {
+            "salary", "income", "wages", "bonus", "dividends", "interest income",
+            "freelance", "paycheck", "pension", "refund", "refunds" -> CategoryUsage.INCOME
+            "work", "gifts", "miscellaneous", "balance correction" -> CategoryUsage.BOTH
+            else -> CategoryUsage.EXPENSE
+        }
+    }
+
+    fun categoriesFor(kind: Kind): List<Category> = categories.filter { categoryUsage(it).accepts(kind) }
 
     fun cardRemoval(id: String, balances: Map<String, Long>): CardRemoval {
         require(accountsById.getValue(id).isCard)
@@ -242,7 +285,9 @@ data class Ledger(
 
 data class DailySpending(val start: LocalDate, val totals: List<Long>, val endsToday: Boolean)
 
-data class HomeBalances(val cashAndBank: Long, val creditOwed: Long)
+data class HomeBalances(val cashAndBank: Long, val creditOwed: Long) {
+    val isNegative: Boolean get() = cashAndBank < 0
+}
 
 class Summary(val entries: List<Entry>) {
     val income = entries.sumOf { if (it.countsTowardIncome) it.amount else 0L }
