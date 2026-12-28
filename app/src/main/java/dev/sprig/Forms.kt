@@ -13,8 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,15 +159,12 @@ fun AmountField(
     text: String,
     update: (String) -> Unit,
     opening: Boolean = false,
-    autoFocus: Boolean = false,
     label: String = if (opening) "Opening balance" else "Amount"
 ) {
-    val focus = remember { FocusRequester() }
-    if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
     val parsed = parseAmount(text)
     val invalid = text.isNotEmpty() && (parsed == null || (!opening && parsed <= 0))
     OutlinedTextField(
-        value = text, onValueChange = update, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        value = text, onValueChange = update, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text(label) },
         prefix = { Text("₹ ") }, isError = invalid,
         keyboardOptions = KeyboardOptions(keyboardType = if (opening) KeyboardType.Text else KeyboardType.Decimal),
@@ -180,7 +176,12 @@ fun AmountField(
 }
 
 @Composable
-fun Actions(enabled: Boolean, onSave: () -> Unit, onDelete: (() -> Unit)? = null) {
+fun Actions(
+    enabled: Boolean,
+    onSave: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    saveLabel: String = "Save"
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (onDelete != null) {
             var confirm by remember { mutableStateOf(false) }
@@ -188,7 +189,7 @@ fun Actions(enabled: Boolean, onSave: () -> Unit, onDelete: (() -> Unit)? = null
             if (confirm) Confirm("Delete this item?", "This action is permanent.", "Delete", { confirm = false }, onDelete)
         }
         Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f).height(50.dp)) {
-            Text("Save", fontSize = 16.sp)
+            Text(saveLabel, fontSize = 16.sp)
         }
     }
 }

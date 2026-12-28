@@ -64,24 +64,14 @@ val Positive: Color @Composable get() = MaterialTheme.colorScheme.secondary
 val Coral: Color @Composable get() = MaterialTheme.colorScheme.error
 
 data class Badge(val icon: ImageVector, val color: Color, val emoji: String? = null)
-val symbols = with(Icons.Rounded) {
-    mapOf(
-        "food" to Badge(Restaurant, Color(0xFFE47D53), "🍽️"),
-        "cart" to Badge(ShoppingCart, Color(0xFF479D73), "🛒"),
-        "travel" to Badge(DirectionsCar, Color(0xFF558BCD), "🚗"),
-        "bag" to Badge(ShoppingBag, Color(0xFFAB78C6), "🛍️"),
-        "bill" to Badge(Icons.AutoMirrored.Rounded.ReceiptLong, Color(0xFFD49F33), "🧾"),
-        "health" to Badge(Favorite, Color(0xFFDC6684), "❤️"),
-        "home" to Badge(Home, Color(0xFF4DADA8), "🏠"),
-        "fun" to Badge(SportsEsports, Color(0xFF7C7AD1), "🎮"),
-        "work" to Badge(Work, Color(0xFF309E7C), "💼"),
-        "other" to Badge(Category, Color(0xFF81958B), "🏷️"),
-        "flight" to Badge(Flight, Color(0xFF4E93AC), "✈️"),
-        "book" to Badge(School, Color(0xFFA37C54), "📚")
-    )
+fun categoryBadge(symbol: String): Badge {
+    val style = categorySymbols[symbol]
+    return Badge(Icons.Rounded.Category, style?.let { Color(it.tint) } ?: MutedBadge, style?.emoji ?: symbol)
 }
 
-fun Category.badge() = symbols[symbol] ?: symbols.getValue("other")
+private val MutedBadge = Color(0xFF81958B)
+
+fun Category.badge() = categoryBadge(symbol)
 
 @Composable
 fun BadgeIcon(badge: Badge, compact: Boolean = false) {
@@ -93,7 +83,11 @@ fun BadgeIcon(badge: Badge, compact: Boolean = false) {
         if (badge.emoji != null) {
             Text(
                 badge.emoji, Modifier.clearAndSetSemantics {},
-                fontSize = if (compact) 15.sp else 22.sp, maxLines = 1
+                fontSize = when {
+                    badge.emoji.startsWith("#") -> if (compact) 10.sp else 13.sp
+                    compact -> 15.sp
+                    else -> 22.sp
+                }, maxLines = 1
             )
         } else {
             Icon(badge.icon, null, tint = badge.color, modifier = Modifier.size(if (compact) 16.dp else 22.dp))
@@ -137,14 +131,14 @@ fun DetailRow(badge: Badge, title: String, subtitle: String?, onClick: () -> Uni
 }
 
 @Composable
-fun BalanceCard(total: Long, summary: Summary) {
+fun BalanceCard(balances: HomeBalances, summary: Summary) {
     val dark = isSystemInDarkTheme()
     val background = if (dark) NightPine else Pine
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(background)) {
         Landscape(Modifier.align(Alignment.TopEnd).size(146.dp, 112.dp), dark)
         Column(Modifier.padding(20.dp)) {
             Text("Total balance", color = Color(0xFFCBE4DA), fontSize = 14.sp)
-            val amount = displayMoney(total)
+            val amount = displayMoney(balances.cashAndBank)
             Text(
                 amount, color = Color.White, fontWeight = FontWeight.SemiBold,
                 fontSize = when {
@@ -152,8 +146,17 @@ fun BalanceCard(total: Long, summary: Summary) {
                     amount.length < 16 -> 25.sp
                     else -> 20.sp
                 },
-                modifier = Modifier.padding(top = 4.dp, bottom = 22.dp)
+                modifier = Modifier.padding(top = 4.dp)
             )
+            if (balances.creditOwed > 0) {
+                Text(
+                    "${displayMoney(-balances.creditOwed)} Credit",
+                    color = Color(0xFFFFC6A1), fontSize = 12.sp, lineHeight = 16.sp,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+                )
+            } else {
+                Spacer(Modifier.height(22.dp))
+            }
             HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FlowTotal("Income", summary.income, Icons.Rounded.SouthWest, Mint)

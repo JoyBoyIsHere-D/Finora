@@ -82,7 +82,7 @@ private enum class Tab(val title: String, val icon: ImageVector) {
     ACCOUNTS("Accounts", Icons.Rounded.AccountBalanceWallet)
 }
 
-enum class Editor { ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CATEGORY, SETTINGS }
+enum class Editor { ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CARD, PAY_CARD, CATEGORY, SETTINGS }
 
 @Composable
 private fun Finora(model: TrackerModel) {
@@ -117,13 +117,16 @@ private fun Finora(model: TrackerModel) {
     val currentMonth = YearMonth.from(today)
     val pager = rememberPagerState(initialPage = currentMonth.pageIndex()) { LAST_MONTH.pageIndex() + 1 }
     val scope = rememberCoroutineScope()
+    var managingCards by rememberSaveable { mutableStateOf(false) }
     var editor by rememberSaveable { mutableStateOf<Editor?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     val filter = rememberSaveable(saver = HistoryFilter.Saver) { HistoryFilter() }
     LaunchedEffect(ledger?.accounts, ledger?.categories) {
         ledger?.let(filter::reconcile)
     }
-    BackHandler(tab != Tab.HOME && editor == null) { tab = Tab.HOME }
+    BackHandler(tab != Tab.HOME && editor == null) {
+        if (managingCards) managingCards = false else tab = Tab.HOME
+    }
     fun open(kind: Editor, id: String? = null) {
         if (busy) return
         editingId = id
@@ -136,7 +139,8 @@ private fun Finora(model: TrackerModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            if (settingsOpen) SettingsHeader(::close)
+            if (managingCards) CardsHeader({ managingCards = false }, { open(Editor.CARD) })
+            else if (settingsOpen) SettingsHeader(::close)
             else Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 10.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -155,7 +159,7 @@ private fun Finora(model: TrackerModel) {
             }
         },
         bottomBar = {
-            if (!settingsOpen) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+            if (!settingsOpen && !managingCards) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 Tab.entries.forEach { page ->
                     if (page == Tab.BUDGETS) {
                         FilledIconButton(
@@ -195,9 +199,17 @@ private fun Finora(model: TrackerModel) {
         val contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
         val spacing = Arrangement.spacedBy(14.dp)
         val content = Modifier.fillMaxSize().padding(padding)
-        if (!settingsOpen && tab == Tab.ACCOUNTS) {
+        fun showAccountHistory(id: String) {
+            filter.reset(selectedAccount = id)
+            managingCards = false
+            tab = Tab.HISTORY
+            close()
+        }
+        if (managingCards) {
+            ManageCardsScreen(data, balances, today, content, ::open, ::showAccountHistory, model::edit)
+        } else if (!settingsOpen && tab == Tab.ACCOUNTS) {
             LazyColumn(content, contentPadding = contentPadding, verticalArrangement = spacing) {
-                accounts(data, balances, ::open)
+                accounts(data, balances, { managingCards = true }, ::open)
             }
         } else if (!settingsOpen) {
             HorizontalPager(pager, modifier = content, pageSpacing = 8.dp) { page ->
@@ -218,7 +230,7 @@ private fun Finora(model: TrackerModel) {
                         }
                         when (tab) {
                             Tab.HOME -> home(
-                                data, summary, balances.values.sum(), preferences, spending, budgetProgress,
+                                data, summary, data.homeBalances(balances), preferences, spending, budgetProgress,
                                 { open(Editor.ENTRY) }, editEntry, editBudget, { tab = Tab.BUDGETS }, ::showHistory
                             )
                             Tab.HISTORY -> history(data, summary, filter, editEntry)
@@ -241,17 +253,16 @@ private fun Finora(model: TrackerModel) {
             Editor.ENTRY -> EntryEditor(
                 data, data.entries.find { it.id == editingId }, selectedMonth.defaultDate(today), ::close, save
             )
-            Editor.ACCOUNT -> AccountEditor(data, data.accountsById[editingId], ::close, save) { id ->
-                filter.reset(selectedAccount = id)
-                tab = Tab.HISTORY
-                close()
-            }
+            Editor.PAY_CARD -> EntryEditor(data, null, today, ::close, save, paymentCard = editingId)
+            Editor.ACCOUNT, Editor.CARD -> AccountEditor(
+                data, data.accountsById[editingId], editor == Editor.CARD, ::close, save, ::showAccountHistory
+            )
             Editor.CATEGORY -> CategoryEditor(data, data.categoriesById[editingId], ::close, save)
             Editor.BUDGET -> BudgetEditor(data, data.budgets.find { it.id == editingId }, selectedMonth, today, ::close, save)
             Editor.BUDGET_MANAGER -> BudgetManager(data.budgets, ::close) { editBudget(it) }
             Editor.SETTINGS -> SettingsScreen(
                 padding = padding,
-                accounts = data.accounts,
+                accounts = data.standardAccounts,
                 onChange = model::updatePreferences,
                 onImport = {
                     importCsv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))

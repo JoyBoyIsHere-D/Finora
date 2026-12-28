@@ -66,7 +66,14 @@ object CashewCsv {
                 val account = accounts.getOrPut(record.account.ledgerNameKey()) {
                     Account(newId(), record.account, 0)
                 }
-                val name = requireNotNull(record.category)
+                if (account.archived) {
+                    throw CsvIssue("Restore ${account.name} in Manage cards before importing new transactions.")
+                }
+                if (account.isCard && record.kind != Kind.EXPENSE) {
+                    throw CsvIssue("Income cannot be imported into a credit card. Rename the CSV account first.")
+                }
+                val original = requireNotNull(record.category)
+                val name = if (original.ledgerNameKey() in categories) original else mergedCategoryName(original)
                 val category = categories.getOrPut(name.ledgerNameKey()) {
                     Category(newId(), name, symbol(row.getOptional("icon")))
                 }
@@ -78,7 +85,7 @@ object CashewCsv {
         if (entries.isEmpty() && duplicates == 0) throw CsvIssue("The CSV has no transactions.")
         return CashewImport(
             accounts.values.drop(ledger.accounts.size),
-            categories.values.drop(ledger.categories.size),
+            categories.values.toList().withUniqueSymbols().drop(ledger.categories.size),
             entries, duplicates, settled
         )
     }

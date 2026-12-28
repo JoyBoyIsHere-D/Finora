@@ -16,6 +16,19 @@ class CashewCsvTest {
     private fun read(vararg rows: String, base: Ledger = ledger) =
         CashewCsv.preview((header + "\r\n" + rows.joinToString("\r\n")).reader(), base)
 
+    @Test fun archivedCardsRejectNewImportsButAllowDuplicateDetection() {
+        val card = Account("card", "Card", 0, AccountType.CREDIT_CARD, 10_000, 15)
+        val active = ledger.copy(accounts = ledger.accounts + card)
+        val row = purchase.replaceFirst("Cash", "Card")
+        val entries = read(row, base = active).entries
+        val archived = active.copy(accounts = ledger.accounts + card.copy(archived = true, opening = 0))
+        assertThrows(CsvIssue::class.java) { read(row, base = archived) }
+        val paid = Entry("paid", Kind.TRANSFER, 1250, ledger.accounts.first().id, card.id, null, "", entries.single().day, 1)
+        val saved = archived.copy(entries = entries + paid)
+        saved.validate()
+        assertEquals(1, read(row, base = saved).duplicates)
+    }
+
     @Test fun quotedCsvAndBomRetainDatesTitlesAndNotes() {
         val batch = read(purchase)
         val entry = batch.entries.single()
@@ -50,6 +63,14 @@ class CashewCsvTest {
         val paid = read(pending.replace(",,-10.0,", ",-10.0,,"), base = saved)
         assertEquals(1, paid.settled)
         assertEquals(saved.entries.single { it.pending }.copy(pending = false), paid.entries.single())
+    }
+
+    @Test fun oldCategoryNamesMapToExistingCategoriesWithoutChangingImportIdentity() {
+        val row = purchase.replace("Food", "Transit")
+        val batch = read(row)
+        assertTrue(batch.categories.isEmpty())
+        assertEquals(ledger.categories.single { it.name == "Transport" }.id, batch.entries.single().category)
+        assertEquals(1, read(row, base = ledger.copy(entries = batch.entries)).duplicates)
     }
 
     @Test fun invalidRowsAbortTheEntirePreview() {

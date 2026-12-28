@@ -22,13 +22,30 @@ enum class Kind(val label: String) {
 
 enum class EntryType { REGULAR, SUBSCRIPTION, BALANCE_CORRECTION }
 
+enum class AccountType { STANDARD, CREDIT_CARD }
+
 @Serializable
 @Entity
 data class Account(
     @PrimaryKey val id: String,
     val name: String,
-    val opening: Long
-)
+    val opening: Long,
+    @ColumnInfo(defaultValue = "'STANDARD'") val accountType: AccountType = AccountType.STANDARD,
+    val creditLimit: Long? = null,
+    val paymentDueDay: Int? = null,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false
+) {
+    val isCard: Boolean get() = accountType == AccountType.CREDIT_CARD
+
+    fun nextDueDate(today: LocalDate): LocalDate {
+        val day = requireNotNull(paymentDueDay)
+        fun due(month: YearMonth) = month.atDay(minOf(day, month.lengthOfMonth()))
+        val month = YearMonth.from(today)
+        return due(month).takeUnless { it < today } ?: due(month.plusMonths(1))
+    }
+
+    fun availableCredit(balance: Long): Long = requireNotNull(creditLimit) + balance
+}
 
 @Serializable
 @Entity
@@ -62,7 +79,9 @@ data class Entry(
     fun involves(id: String) = account == id || destination == id
 }
 
-const val LEDGER_VERSION = 2
+enum class CardRemoval { DELETE, ARCHIVE, DEBT, SURPLUS, PENDING }
+
+const val LEDGER_VERSION = 6
 
 @Serializable
 data class Ledger(
@@ -74,7 +93,26 @@ data class Ledger(
 ) {
     // Derived lookups belong to this snapshot and are excluded from JSON backups.
     val accountsById by lazy { accounts.associateBy { it.id } }
+    val standardAccounts by lazy { accounts.filterNot { it.isCard } }
+    val activeCards by lazy { accounts.filter { it.isCard && !it.archived } }
+    val archivedCards by lazy { accounts.filter { it.isCard && it.archived } }
     val categoriesById by lazy { categories.associateBy { it.id } }
+
+    fun cardRemoval(id: String, balances: Map<String, Long>): CardRemoval {
+        require(accountsById.getValue(id).isCard)
+        val balance = balances.getValue(id)
+        return when {
+            entries.any { it.pending && it.involves(id) } -> CardRemoval.PENDING
+            balance < 0 -> CardRemoval.DEBT
+            balance > 0 -> CardRemoval.SURPLUS
+            entries.any { it.involves(id) } -> CardRemoval.ARCHIVE
+            else -> CardRemoval.DELETE
+        }
+    }
+
+    fun archivedCardFor(entry: Entry): Account? =
+        accountsById[entry.account]?.takeIf { it.archived }
+            ?: accountsById[entry.destination]?.takeIf { it.archived }
 
     fun validate() {
         require(version == LEDGER_VERSION && accounts.isNotEmpty() && categories.isNotEmpty())
@@ -85,20 +123,33 @@ data class Ledger(
         require(accounts.distinctBy { it.name.ledgerNameKey() }.size == accounts.size)
         require(categories.distinctBy { it.name.ledgerNameKey() }.size == categories.size)
         require(accounts.all { it.name.isNotBlank() && it.opening in -MAX_PAISE..MAX_PAISE })
-        require(categories.all { it.name.isNotBlank() })
+        require(standardAccounts.isNotEmpty())
+        require(standardAccounts.all { !it.archived && it.creditLimit == null && it.paymentDueDay == null })
+        require((activeCards + archivedCards).all {
+            it.opening <= 0 && (it.creditLimit ?: 0L) in 1..MAX_PAISE && (it.paymentDueDay ?: 0) in 1..31
+        })
+        require(categories.all { it.name.isNotBlank() && isCategorySymbol(it.symbol) })
+        require(categories.distinctBy { it.symbol }.size == categories.size)
         require(entries.distinctBy { it.id }.size == entries.size)
         entries.forEach {
             require(it.amount in 1..MAX_PAISE && it.account in accountIds)
             require(it.date.year in 1..9999)
+            require(!accountsById.getValue(it.account).isCard || it.kind == Kind.EXPENSE)
             if (it.kind == Kind.TRANSFER) {
                 require(it.destination in accountIds && it.destination != it.account && it.category == null)
             } else {
                 require(it.destination == null && it.category in categoryIds)
             }
         }
+        if (archivedCards.isNotEmpty()) {
+            val totals = balances()
+            require(archivedCards.all { totals.getValue(it.id) == 0L })
+            require(entries.none { it.pending && archivedCardFor(it) != null })
+        }
         require(budgets.distinctBy { it.id }.size == budgets.size)
         budgets.forEach { budget ->
             require(budget.id.isNotBlank() && budget.name.isNotBlank() && budget.limit in 1..MAX_PAISE)
+            require(budget.includeStandardExpenses || budget.includeCreditCardExpenses)
             require(budget.start.year in CALENDAR_YEARS)
             val end = budget.end
             require(end != null || budget.frequency != BudgetFrequency.ONE_TIME)
@@ -108,16 +159,22 @@ data class Ledger(
         }
     }
 
-    fun balances(): Map<String, Long> {
+    fun balances(excludingId: String? = null): Map<String, Long> {
         val totals = accounts.associate { it.id to it.opening }.toMutableMap()
         for (entry in entries) {
-            if (entry.pending) continue
+            if (entry.pending || entry.id == excludingId) continue
             val change = if (entry.kind == Kind.INCOME) entry.amount else -entry.amount
             totals[entry.account] = totals.getValue(entry.account) + change
             entry.destination?.let { totals[it] = totals.getValue(it) + entry.amount }
         }
         return totals
     }
+
+    fun homeBalances(balances: Map<String, Long>) = HomeBalances(
+        cashAndBank = standardAccounts.sumOf { balances.getValue(it.id) },
+        // A surplus on one card cannot settle debt on another.
+        creditOwed = activeCards.sumOf { -balances.getValue(it.id).coerceAtMost(0L) }
+    )
 
     fun month(period: YearMonth): Summary {
         val start = period.atDay(1).toEpochDay()
@@ -133,9 +190,14 @@ data class Ledger(
             if (periods.isEmpty()) return@flatMap emptyList()
             val firstDay = periods.first().start.toEpochDay()
             val lastDay = periods.last().end.toEpochDay()
+            val method = budget.paymentMethod
             val totals = LongArray(periods.size)
             for (entry in expenses) {
                 if (entry.day !in firstDay..lastDay || !budget.matchesCategory(entry.category)) continue
+                if (method != BudgetPaymentMethod.ALL) {
+                    val onCard = accountsById.getValue(entry.account).isCard
+                    if (onCard != method.cards) continue
+                }
                 // The periods of a single budget are contiguous and never overlap.
                 val index = periods.indexOfFirst { entry.day <= it.end.toEpochDay() }
                 totals[index] += entry.amount
@@ -179,6 +241,8 @@ data class Ledger(
 }
 
 data class DailySpending(val start: LocalDate, val totals: List<Long>, val endsToday: Boolean)
+
+data class HomeBalances(val cashAndBank: Long, val creditOwed: Long)
 
 class Summary(val entries: List<Entry>) {
     val income = entries.sumOf { if (it.countsTowardIncome) it.amount else 0L }

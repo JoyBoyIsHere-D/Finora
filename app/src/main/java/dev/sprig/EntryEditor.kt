@@ -10,30 +10,67 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 
 @Composable
-fun EntryEditor(data: Ledger, entry: Entry?, defaultDate: LocalDate, dismiss: () -> Unit, save: SaveChange) {
+fun EntryEditor(
+    data: Ledger,
+    entry: Entry?,
+    defaultDate: LocalDate,
+    dismiss: () -> Unit,
+    save: SaveChange,
+    paymentCard: String? = null
+) {
+    val archived = entry?.let(data::archivedCardFor)
+    if (archived != null) {
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("Archived card") },
+            text = { Text("Restore ${archived.name} in Manage cards before changing this transaction.") },
+            confirmButton = { TextButton(onClick = dismiss) { Text("OK") } }
+        )
+        return
+    }
     val preferences = LocalPreferences.current
-    var kind by rememberSaveable { mutableStateOf(entry?.kind ?: preferences.defaultKind) }
-    var amount by rememberSaveable { mutableStateOf(entry?.amount?.let(::editableAmount).orEmpty()) }
+    val balances = remember(data, entry) { data.balances(excludingId = entry?.id) }
+    val initialAmount = entry?.amount ?: paymentCard?.let { -balances.getValue(it) }
+    var kind by rememberSaveable {
+        mutableStateOf(if (paymentCard != null) Kind.TRANSFER else entry?.kind ?: preferences.defaultKind)
+    }
+    var amount by rememberSaveable { mutableStateOf(initialAmount?.let(::editableAmount).orEmpty()) }
     var note by rememberSaveable { mutableStateOf(entry?.note.orEmpty()) }
     var title by rememberSaveable { mutableStateOf(entry?.title.orEmpty()) }
     var pending by rememberSaveable { mutableStateOf(entry?.pending == true) }
     var day by rememberSaveable {
         mutableLongStateOf(entry?.day ?: defaultDate.toEpochDay())
     }
-    var source by rememberSaveable {
-        mutableStateOf(entry?.account ?: preferences.startingAccount(data))
+    val initialAccount = data.accountsById[entry?.account]
+    var bank by rememberSaveable {
+        mutableStateOf(initialAccount?.takeUnless { it.isCard }?.id ?: preferences.startingAccount(data))
     }
-    var target by rememberSaveable { mutableStateOf(entry?.destination.orEmpty()) }
+    var credit by rememberSaveable { mutableStateOf(initialAccount?.isCard == true) }
+    var card by rememberSaveable {
+        mutableStateOf(initialAccount?.takeIf { it.isCard }?.id ?: data.activeCards.firstOrNull()?.id.orEmpty())
+    }
+    val source = if (kind == Kind.EXPENSE && credit) card else bank
+    var target by rememberSaveable { mutableStateOf(paymentCard ?: entry?.destination.orEmpty()) }
     var category by rememberSaveable { mutableStateOf(entry?.category.orEmpty()) }
     val transfer = kind == Kind.TRANSFER
-    val accounts = data.accounts.map { it.id to it.name }
-    val destinations = accounts.filter { it.first != source }
+    val accounts = data.standardAccounts.map { it.id to it.name }
+    val cards = data.activeCards.map { it.id to it.name }
+    val destinations = accounts.filter { it.first != source } + cards.map { it.first to "Card · ${it.second}" }
     val receiver = target.takeIf { it.isNotBlank() && it != source } ?: destinations.firstOrNull()?.first
     val value = parseAmount(amount)
-    val ready = value != null && value > 0 && if (transfer) receiver != null else category.isNotEmpty()
+    val ready = value != null && value > 0 && when {
+        paymentCard != null -> receiver == paymentCard && value <= -balances.getValue(paymentCard)
+        transfer -> receiver != null
+        else -> category.isNotEmpty()
+    }
 
-    Sheet(if (entry == null) "Add transaction" else "Edit transaction", dismiss) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+    val heading = when {
+        paymentCard != null -> "Settle bill"
+        entry == null -> "Add transaction"
+        else -> "Edit transaction"
+    }
+    Sheet(heading, dismiss) {
+        if (paymentCard == null) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             Kind.entries.forEachIndexed { index, option ->
                 SegmentedButton(
                     selected = option == kind, onClick = { kind = option },
@@ -42,15 +79,51 @@ fun EntryEditor(data: Ledger, entry: Entry?, defaultDate: LocalDate, dismiss: ()
                 ) { Text(option.label) }
             }
         }
-        AmountField(amount, { amount = it }, autoFocus = entry == null && preferences.focusAmount)
+        if (paymentCard != null) {
+            val name = data.accountsById.getValue(paymentCard).name
+            Text("$name · Outstanding ${displayMoney(-balances.getValue(paymentCard))}")
+        }
+        TransactionAmount(amount, openInitially = entry == null && preferences.focusAmount) { amount = it }
         if (transfer) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Picker("From", source, accounts, Modifier.weight(1f)) { source = it }
-                Picker("To", receiver.orEmpty(), destinations, Modifier.weight(1f)) { target = it }
+                val label = if (paymentCard == null) "From" else "Pay from"
+                Picker(label, source, accounts, Modifier.weight(1f)) { bank = it }
+                if (paymentCard == null) {
+                    Picker("To", receiver.orEmpty(), destinations, Modifier.weight(1f)) { target = it }
+                }
+            }
+            data.accountsById[receiver]?.takeIf { it.isCard }?.let {
+                val owed = (-balances.getValue(it.id)).coerceAtLeast(0)
+                if (paymentCard != null) {
+                    val funds = balances.getValue(source)
+                    Text("Account balance  ${displayMoney(funds)}", color = Muted)
+                    if (value != null && value > funds) {
+                        Text("This payment will leave the account below zero.", color = Coral)
+                    }
+                } else {
+                    Text("${it.name} · Outstanding ${displayMoney(owed)}", color = Muted)
+                }
+                if (value != null && value > owed) Text("Payment exceeds outstanding balance.", color = Coral)
             }
         } else {
             CategoryPicker(category, data.categories) { category = it }
-            Picker("Account", source, accounts) { source = it }
+            if (kind == Kind.EXPENSE && cards.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!credit, { credit = false }, label = { Text("Account") })
+                    FilterChip(credit, { credit = true }, label = { Text("Credit card") })
+                }
+            }
+            if (kind == Kind.EXPENSE && credit) {
+                Picker("Credit card", card, cards) { card = it }
+                val available = data.accountsById.getValue(card).availableCredit(balances.getValue(card))
+                if (available < 0) Text("Over limit by ${displayMoney(-available)}", color = Coral)
+                else Text("Available credit  ${displayMoney(available)}", color = Muted)
+                if (!pending && value != null && value > available) {
+                    Text("This purchase exceeds the credit limit.", color = Coral)
+                }
+            } else {
+                Picker("Account", bank, accounts) { bank = it }
+            }
         }
         if (transfer && destinations.isEmpty()) Text("Add a second account in Accounts to transfer money.", color = Muted)
         OutlinedTextField(
@@ -84,7 +157,8 @@ fun EntryEditor(data: Ledger, entry: Entry?, defaultDate: LocalDate, dismiss: ()
                 )
                 save(LedgerChange.SaveEntry(updated))
             },
-            onDelete = entry?.let { { save(LedgerChange.DeleteEntry(it.id)) } }
+            onDelete = entry?.let { { save(LedgerChange.DeleteEntry(it.id)) } },
+            saveLabel = if (paymentCard == null) "Save" else "Record payment"
         )
     }
 }

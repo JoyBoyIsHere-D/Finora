@@ -20,7 +20,8 @@ private data class LegacyLedger(
 
 fun decodeLedgerBackup(text: String): Ledger {
     val contents = Json.parseToJsonElement(text)
-    val ledger = if (contents.jsonObject["version"]?.jsonPrimitive?.intOrNull == 1) {
+    val version = contents.jsonObject["version"]?.jsonPrimitive?.intOrNull
+    val ledger = if (version == 1) {
         val old = Json.decodeFromJsonElement(LegacyLedger.serializer(), contents)
         val names = old.categories.associate { it.id to it.name }
         Ledger(
@@ -28,7 +29,9 @@ fun decodeLedgerBackup(text: String): Ledger {
             old.budgets.map { legacyBudget(it.scope, it.limit, names[it.scope]) }
         )
     } else {
-        Json.decodeFromJsonElement(Ledger.serializer(), contents)
+        val decoded = Json.decodeFromJsonElement(Ledger.serializer(), contents)
+        if (decoded.version in 2..5) decoded.copy(version = LEDGER_VERSION) else decoded
     }
-    return ledger.also { it.validate() }
+    require(ledger.categoriesById.size == ledger.categories.size)
+    return ledger.normalizeCategories(merge = version in 1..4).also { it.validate() }
 }

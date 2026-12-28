@@ -191,6 +191,47 @@ class LedgerTest {
         assertEquals(month, FIRST_MONTH.plusMonths(month.pageIndex().toLong()))
     }
 
+    @Test fun categoryCleanupPreservesUniqueChoicesAndReservesIconsForLaterCategories() {
+        val categories = listOf(
+            Category("food", "Food", "food"), Category("dining", "Dining", "food"),
+            Category("custom", "Custom", "unknown"), Category("cart", "Groceries", "cart")
+        ) + List(50) { Category("extra$it", "Extra $it", "other") }
+        val fixed = categories.withUniqueSymbols()
+        assertEquals("dining", fixed[1].symbol)
+        assertEquals("cart", fixed[3].symbol)
+        assertEquals(fixed.size, fixed.distinctBy { it.symbol }.size)
+        assertEquals(categorySymbols.size, categorySymbols.values.distinctBy { it.emoji }.size)
+        assertEquals(fixed, fixed.withUniqueSymbols())
+        assertEquals(listOf(fixed.last().symbol), availableSymbols(fixed, fixed.last()))
+        assertTrue(availableSymbols(fixed, null).none { key -> fixed.any { it.symbol == key } })
+    }
+
+    @Test fun mergingCategoriesPreservesAmountsAndRemapsBudgetFilters() {
+        val initial = Ledger.initial()
+        val names = listOf("Bills & Fees", "Transit", "Entertainment")
+        val aliases = names.map { Category(it, it, "other") }
+        val targets = listOf("Bills", "Transport", "Leisure").map { name -> initial.categories.single { it.name == name }.id }
+        val data = initial.copy(
+            categories = initial.categories + aliases,
+            entries = names.map { expense.copy(id = it, account = initial.accounts.first().id, category = it) },
+            budgets = listOf(
+                legacyBudget("Transit", 30000, "Transit"),
+                legacyBudget("Entertainment", 20000, "Entertainment").copy(
+                    categoryMode = BudgetCategoryMode.EXCLUDE, categoryIds = setOf("Entertainment", targets.last())
+                )
+            )
+        )
+        val merged = data.normalizeCategories(merge = true)
+        merged.validate()
+        assertEquals(initial.categories, merged.categories)
+        assertEquals(targets, merged.entries.map { it.category })
+        assertEquals(data.balances(), merged.balances())
+        assertEquals(listOf(setOf(targets[1]), setOf(targets[2])), merged.budgets.map { it.categoryIds })
+        assertEquals(merged, decodeLedgerBackup(Json.encodeToString(data.copy(version = 4))))
+        assertEquals(merged, merged.normalizeCategories(merge = true))
+        assertThrows(IllegalArgumentException::class.java) { data.validate() }
+    }
+
     @Test fun invalidBackupsCannotReplaceValidData() {
         listOf(
             ledger.copy(entries = listOf(transfer.copy(destination = "bank"))),
@@ -199,7 +240,7 @@ class LedgerTest {
             ledger.copy(categories = emptyList()),
             ledger.copy(accounts = ledger.accounts.drop(1)),
             ledger.copy(budgets = listOf(legacyBudget("unknown", 1, "Unknown"))),
-            ledger.copy(version = 3)
+            ledger.copy(version = LEDGER_VERSION + 1)
         ).forEach { invalid ->
             assertThrows(IllegalArgumentException::class.java) { invalid.validate() }
         }

@@ -57,19 +57,32 @@ interface LedgerDao {
     @Upsert suspend fun saveEntries(items: List<Entry>)
     @Upsert suspend fun saveBudgets(items: List<Budget>)
 
+    @Query("DELETE FROM Account WHERE id = :id") suspend fun deleteCard(id: String)
     @Query("DELETE FROM Entry WHERE id = :id") suspend fun deleteEntry(id: String)
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM Entry e JOIN Account a
+        ON a.id = e.account OR a.id = e.destination WHERE e.id = :id AND a.archived = 1)
+    """)
+    suspend fun involvesArchivedCard(id: String): Boolean
     @Query("DELETE FROM Budget WHERE id = :id") suspend fun deleteBudget(id: String)
 
     @Query("DELETE FROM Entry") suspend fun clearEntries()
     @Query("DELETE FROM Budget") suspend fun clearBudgets()
+    @Query("DELETE FROM Category WHERE id = :id") suspend fun deleteCategory(id: String)
     @Query("DELETE FROM Category") suspend fun clearCategories()
     @Query("DELETE FROM Account") suspend fun clearAccounts()
 }
 
 @Database(
     entities = [Account::class, Category::class, Entry::class, Budget::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2)]
+    version = 6,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6)
+    ]
 )
 abstract class SprigDatabase : RoomDatabase() {
     abstract fun dao(): LedgerDao
@@ -88,9 +101,19 @@ abstract class SprigDatabase : RoomDatabase() {
 class LedgerStore(private val database: SprigDatabase) {
     private val dao = database.dao()
 
-    suspend fun load(): Ledger = database.withTransaction {
+    suspend fun load(mergeCategories: Boolean): Ledger = database.withTransaction {
         if (dao.accounts().isEmpty()) insert(Ledger.initial())
-        snapshot()
+        val data = snapshot()
+        val updated = data.normalizeCategories(mergeCategories)
+        if (updated.categories == data.categories) return@withTransaction data
+        updated.validate()
+        dao.saveCategories(updated.categories.filter { it != data.categoriesById[it.id] })
+        if (updated.categories.size < data.categories.size) {
+            dao.saveEntries(updated.entries.filterIndexed { i, entry -> entry != data.entries[i] })
+            dao.saveBudgets(updated.budgets.filterIndexed { i, budget -> budget != data.budgets[i] })
+            for (id in data.categoriesById.keys - updated.categoriesById.keys) dao.deleteCategory(id)
+        }
+        updated
     }
 
     private suspend fun snapshot() =
@@ -105,10 +128,38 @@ class LedgerStore(private val database: SprigDatabase) {
 
     suspend fun edit(change: LedgerChange) = transaction {
         when (change) {
-            is LedgerChange.SaveAccount -> saveAccounts(listOf(change.account))
+            is LedgerChange.SaveAccount -> {
+                val previous = accounts().find { it.id == change.account.id }
+                require(previous?.archived != true && !change.account.archived)
+                require(previous == null || previous.accountType == change.account.accountType)
+                saveAccounts(listOf(change.account))
+            }
+            is LedgerChange.ArchiveCard -> {
+                val data = snapshot()
+                val card = data.accountsById.getValue(change.id)
+                require(!card.archived && data.cardRemoval(card.id, data.balances()) == CardRemoval.ARCHIVE)
+                saveAccounts(listOf(card.copy(archived = true)))
+            }
+            is LedgerChange.RestoreCard -> {
+                val card = accounts().single { it.id == change.id && it.isCard && it.archived }
+                saveAccounts(listOf(card.copy(archived = false)))
+            }
+            is LedgerChange.DeleteCard -> {
+                val data = snapshot()
+                require(!data.accountsById.getValue(change.id).archived)
+                require(data.cardRemoval(change.id, data.balances()) == CardRemoval.DELETE)
+                deleteCard(change.id)
+            }
             is LedgerChange.SaveCategory -> saveCategories(listOf(change.category))
-            is LedgerChange.SaveEntry -> saveEntries(listOf(change.entry))
-            is LedgerChange.DeleteEntry -> deleteEntry(change.id)
+            is LedgerChange.SaveEntry -> {
+                require(!involvesArchivedCard(change.entry.id))
+                require(accounts().none { it.archived && change.entry.involves(it.id) })
+                saveEntries(listOf(change.entry))
+            }
+            is LedgerChange.DeleteEntry -> {
+                require(!involvesArchivedCard(change.id))
+                deleteEntry(change.id)
+            }
             is LedgerChange.SaveBudget -> saveBudgets(listOf(change.budget))
             is LedgerChange.DeleteBudget -> deleteBudget(change.id)
         }
@@ -128,6 +179,8 @@ class LedgerStore(private val database: SprigDatabase) {
     }
 
     suspend fun importCashew(batch: CashewImport) = transaction {
+        val archived = accounts().filter { it.archived }
+        require(batch.entries.none { entry -> archived.any { entry.involves(it.id) } })
         saveAccounts(batch.accounts)
         saveCategories(batch.categories)
         saveEntries(batch.entries)

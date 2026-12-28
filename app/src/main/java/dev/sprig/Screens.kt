@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 fun LazyListScope.home(
     data: Ledger,
     summary: Summary,
-    total: Long,
+    balances: HomeBalances,
     preferences: Preferences,
     spending: DailySpending?,
     budgetProgress: List<BudgetProgress>,
@@ -29,7 +29,7 @@ fun LazyListScope.home(
     showBudgets: () -> Unit,
     showHistory: (String?) -> Unit
 ) {
-    item { BalanceCard(total, summary) }
+    item { BalanceCard(balances, summary) }
     if (preferences.showBudget) item {
         Panel {
             if (budgetProgress.isNotEmpty()) {
@@ -91,18 +91,30 @@ fun LazyListScope.budgets(
 fun LazyListScope.accounts(
     data: Ledger,
     balances: Map<String, Long>,
+    manageCards: () -> Unit,
     open: (Editor, String?) -> Unit
 ) {
     item {
         Panel {
-            Heading("All accounts", "Add account") { open(Editor.ACCOUNT, null) }
-            data.accounts.forEach { account ->
+            Heading("Accounts", "Add account") { open(Editor.ACCOUNT, null) }
+            data.standardAccounts.forEach { account ->
                 DetailRow(
                     Badge(Icons.Rounded.AccountBalanceWallet, MaterialTheme.colorScheme.primary),
                     account.name, "Opening " + displayMoney(account.opening),
                     { open(Editor.ACCOUNT, account.id) }
                 ) { Text(displayMoney(balances.getValue(account.id)), fontWeight = FontWeight.SemiBold) }
             }
+        }
+    }
+    item {
+        Panel {
+            Heading("Credit cards", "Manage cards", manageCards)
+            val count = data.activeCards.size
+            Text(if (count == 1) "1 active card" else "$count active cards", color = Muted)
+            Text(
+                "${displayMoney(data.homeBalances(balances).creditOwed)} outstanding",
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
     item {

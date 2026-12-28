@@ -177,6 +177,7 @@ fun BudgetLine(progress: BudgetProgress, categoriesById: Map<String, Category>, 
         BudgetCategoryMode.INCLUDE -> category?.name ?: "${budget.categoryIds.size} included categories"
         BudgetCategoryMode.EXCLUDE -> category?.let { "Excludes ${it.name}" } ?: "${budget.categoryIds.size} excluded categories"
     }
+    val paymentLabel = budget.paymentMethod.takeUnless { it == BudgetPaymentMethod.ALL }?.label
     val status = when {
         today < period.start -> "Upcoming"
         today > period.end -> "Ended"
@@ -213,7 +214,11 @@ fun BudgetLine(progress: BudgetProgress, categoriesById: Map<String, Category>, 
                 color = if (remaining < 0) tone else MaterialTheme.colorScheme.onSurface
             )
             Text(
-                "${displayMoney(spent)} of ${displayMoney(budget.limit)} spent · $categoryLabel",
+                listOfNotNull(
+                    "${displayMoney(spent)} of ${displayMoney(budget.limit)} spent",
+                    categoryLabel.takeUnless { paymentLabel != null && budget.categoryMode == BudgetCategoryMode.ALL },
+                    paymentLabel
+                ).joinToString(" · "),
                 style = typography.bodySmall, color = Muted
             )
         }

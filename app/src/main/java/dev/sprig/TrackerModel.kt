@@ -48,7 +48,11 @@ class TrackerModel(application: Application) : AndroidViewModel(application) {
 
     init { load() }
 
-    fun load() = runTask("Couldn’t open your data.") { _data.value = store.load() }
+    fun load() = runTask("Couldn’t open your data.") {
+        val merge = !settings.getBoolean("mergedCategoryAliases", false)
+        _data.value = store.load(mergeCategories = merge)
+        if (merge) settings.edit().putBoolean("mergedCategoryAliases", true).apply()
+    }
 
     private fun runTask(error: String, task: suspend () -> Unit) {
         if (_busy.value) return

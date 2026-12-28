@@ -36,9 +36,9 @@ data class Preferences(
     val dateStyle: DateStyle = DateStyle.WRITTEN
 ) {
     fun startingAccount(data: Ledger): String =
-        data.accountsById[defaultAccount]?.id
-            ?: data.entries.firstOrNull { !it.pending }?.account
-            ?: data.accounts.first().id
+        data.accountsById[defaultAccount]?.takeUnless { it.isCard }?.id
+            ?: data.entries.firstOrNull { !it.pending && data.accountsById[it.account]?.isCard == false }?.account
+            ?: data.standardAccounts.first().id
 }
 
 val LocalPreferences = compositionLocalOf { Preferences() }

@@ -1,6 +1,8 @@
 package dev.sprig
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,19 +21,51 @@ private fun NameField(name: String, duplicate: Boolean, update: (String) -> Unit
 }
 
 @Composable
-fun AccountEditor(data: Ledger, account: Account?, dismiss: () -> Unit, save: SaveChange, showActivity: (String) -> Unit) {
+fun AccountEditor(
+    data: Ledger,
+    account: Account?,
+    card: Boolean,
+    dismiss: () -> Unit,
+    save: SaveChange,
+    showActivity: (String) -> Unit
+) {
     var name by rememberSaveable { mutableStateOf(account?.name.orEmpty()) }
-    var opening by rememberSaveable { mutableStateOf(editableAmount(account?.opening ?: 0)) }
+    val initial = account?.opening ?: 0L
+    var opening by rememberSaveable { mutableStateOf(editableAmount(if (card) -initial else initial)) }
+    var limit by rememberSaveable { mutableStateOf(account?.creditLimit?.let(::editableAmount).orEmpty()) }
+    var day by rememberSaveable { mutableStateOf(account?.paymentDueDay?.toString().orEmpty()) }
+    val creditLimit = parseAmount(limit)
+    val dueDay = day.toIntOrNull()
+    val validDay = dueDay != null && dueDay in 1..31
+    val noun = if (card) "credit card" else "account"
     val nameKey = name.trim().ledgerNameKey()
     val duplicate = data.accounts.any { it.id != account?.id && it.name.ledgerNameKey() == nameKey }
     val value = parseAmount(opening)
-    Sheet(if (account == null) "Add account" else "Edit account", dismiss) {
+    Sheet(if (account == null) "Add $noun" else "Edit $noun", dismiss) {
         NameField(name, duplicate) { name = it }
-        AmountField(opening, { opening = it }, opening = true)
+        if (card) {
+            AmountField(limit, { limit = it }, label = "Credit limit")
+            OutlinedTextField(
+                value = day, onValueChange = { day = it },
+                label = { Text("Monthly payment due day (1–31)") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = day.isNotEmpty() && !validDay,
+                supportingText = { Text("Shorter months use their last day.") }
+            )
+            AmountField(opening, { opening = it }, opening = true, label = "Opening outstanding")
+            if (value != null && value < 0) Text("Enter zero or a positive amount.", color = Coral)
+        } else {
+            AmountField(opening, { opening = it }, opening = true)
+        }
         Actions(
-            enabled = name.isNotBlank() && !duplicate && value != null,
+            enabled = name.isNotBlank() && !duplicate && value != null &&
+                (!card || (value >= 0 && validDay && creditLimit != null && creditLimit > 0)),
             onSave = {
-                val updated = Account(account?.id ?: newId(), name.trim(), requireNotNull(value))
+                val updated = Account(
+                    account?.id ?: newId(), name.trim(), if (card) -requireNotNull(value) else requireNotNull(value),
+                    if (card) AccountType.CREDIT_CARD else AccountType.STANDARD, creditLimit, dueDay
+                )
                 save(LedgerChange.SaveAccount(updated))
             }
         )
@@ -46,25 +80,28 @@ fun AccountEditor(data: Ledger, account: Account?, dismiss: () -> Unit, save: Sa
 @Composable
 fun CategoryEditor(data: Ledger, category: Category?, dismiss: () -> Unit, save: SaveChange) {
     var name by rememberSaveable { mutableStateOf(category?.name.orEmpty()) }
-    var symbol by rememberSaveable { mutableStateOf(category?.symbol ?: "other") }
+    val options = remember(data.categories, category) { availableSymbols(data.categories, category) }
+    var symbol by rememberSaveable { mutableStateOf(category?.symbol ?: options.first()) }
     val nameKey = name.trim().ledgerNameKey()
     val duplicate = data.categories.any { it.id != category?.id && it.name.ledgerNameKey() == nameKey }
     Sheet(if (category == null) "Add category" else "Edit category", dismiss) {
         NameField(name, duplicate) { name = it }
-        Text("Category emoji", style = MaterialTheme.typography.titleSmall)
-        symbols.entries.chunked(6).forEach { row ->
+        Text("Available icons", style = MaterialTheme.typography.titleSmall)
+        options.chunked(6).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                row.forEach { (key, badge) ->
+                row.forEach { key ->
+                    val badge = categoryBadge(key)
                     FilledTonalIconToggleButton(
                         checked = symbol == key, onCheckedChange = { symbol = key },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             .semantics { contentDescription = requireNotNull(badge.emoji) }
                     ) { BadgeIcon(badge, compact = true) }
                 }
+                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         Actions(
-            enabled = name.isNotBlank() && !duplicate,
+            enabled = name.isNotBlank() && !duplicate && symbol in options,
             onSave = {
                 val updated = Category(category?.id ?: newId(), name.trim(), symbol)
                 save(LedgerChange.SaveCategory(updated))

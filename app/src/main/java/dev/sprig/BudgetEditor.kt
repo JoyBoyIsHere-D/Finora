@@ -25,7 +25,7 @@ fun BudgetManager(budgets: List<Budget>, dismiss: () -> Unit, edit: (String) -> 
                 headlineContent = { Text(budget.name) },
                 supportingContent = {
                     val range = listOfNotNull(dates.format(budget.start), budget.end?.let { dates.format(it) })
-                    Text("${budget.frequency.label} · ${range.joinToString(" – ")}")
+                    Text("${budget.frequency.label} · ${range.joinToString(" – ")}\n${budget.paymentMethod.label}")
                 },
                 trailingContent = { Text(displayMoney(budget.limit)) },
                 modifier = Modifier.clickable { edit(budget.id) }
@@ -50,6 +50,9 @@ fun BudgetEditor(
     var categoryIds by rememberSaveable(stateSaver = listSaver<List<String>, String>(
         save = { it }, restore = { it }
     )) { mutableStateOf(existing?.categoryIds.orEmpty().toList()) }
+    var paymentMethod by rememberSaveable {
+        mutableStateOf(existing?.paymentMethod ?: BudgetPaymentMethod.ALL)
+    }
     val defaultStart = month.defaultDate(today)
     var startDay by rememberSaveable { mutableLongStateOf(existing?.startDay ?: defaultStart.toEpochDay()) }
     var oneTimeEnd by rememberSaveable {
@@ -109,13 +112,21 @@ fun BudgetEditor(
             val selectedNames = data.categories.filter { it.id in categoryIds }.joinToString { it.name }
             if (selectedNames.isNotEmpty()) Text(selectedNames, color = Muted)
         }
+        Picker("Payment method", paymentMethod.name, BudgetPaymentMethod.entries.map { it.name to it.label }) {
+            paymentMethod = BudgetPaymentMethod.valueOf(it)
+        }
+        if (paymentMethod == BudgetPaymentMethod.CARDS) {
+            Text("Counts purchases on all credit cards. Bill repayments are excluded.", color = Muted)
+        }
         Actions(
             enabled = name.isNotBlank() && limit != null && limit > 0 && validDates &&
                 (!needsCategories || categoryIds.isNotEmpty()),
             onSave = {
                 val budget = Budget(
                     existing?.id ?: newId(), name.trim(), requireNotNull(limit), startDay, endDay,
-                    frequency, categoryMode, if (needsCategories) categoryIds.toSet() else emptySet()
+                    frequency, categoryMode, if (needsCategories) categoryIds.toSet() else emptySet(),
+                    includeCreditCardExpenses = paymentMethod.cards,
+                    includeStandardExpenses = paymentMethod.accounts
                 )
                 save(LedgerChange.SaveBudget(budget))
             },

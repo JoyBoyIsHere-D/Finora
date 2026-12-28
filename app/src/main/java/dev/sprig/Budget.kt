@@ -1,5 +1,6 @@
 package dev.sprig
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
@@ -19,6 +20,12 @@ enum class BudgetCategoryMode(val label: String) {
     ALL("All categories"), INCLUDE("Include selected"), EXCLUDE("Exclude selected")
 }
 
+enum class BudgetPaymentMethod(val label: String, val accounts: Boolean, val cards: Boolean) {
+    ALL("All payment methods", true, true),
+    ACCOUNTS("Cash and bank only", true, false),
+    CARDS("Credit cards only", false, true)
+}
+
 class BudgetCategoryConverter {
     @TypeConverter fun encode(ids: Set<String>): String = Json.encodeToString(ids)
     @TypeConverter fun decode(value: String): Set<String> = Json.decodeFromString(value)
@@ -35,10 +42,17 @@ data class Budget(
     val endDay: Long?,
     val frequency: BudgetFrequency,
     val categoryMode: BudgetCategoryMode,
-    val categoryIds: Set<String>
+    val categoryIds: Set<String>,
+    @ColumnInfo(defaultValue = "1") val includeCreditCardExpenses: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val includeStandardExpenses: Boolean = true
 ) {
     val start: LocalDate get() = LocalDate.ofEpochDay(startDay)
     val end: LocalDate? get() = endDay?.let(LocalDate::ofEpochDay)
+
+    val paymentMethod: BudgetPaymentMethod
+        get() = BudgetPaymentMethod.entries.single {
+            it.accounts == includeStandardExpenses && it.cards == includeCreditCardExpenses
+        }
 
     fun matchesCategory(id: String?): Boolean = when (categoryMode) {
         BudgetCategoryMode.ALL -> true
