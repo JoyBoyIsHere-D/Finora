@@ -21,12 +21,13 @@ fun EntryEditor(
     save: SaveChange,
     paymentCard: String? = null
 ) {
-    val archived = entry?.let(data::archivedCardFor)
+    val archived = entry?.let(data::archivedAccountFor)
     if (archived != null) {
+        val location = if (archived.isCard) "Manage cards" else "Settings → Archived accounts"
         AlertDialog(
             onDismissRequest = dismiss,
-            title = { Text("Archived card") },
-            text = { Text("Restore ${archived.name} in Manage cards before changing this transaction.") },
+            title = { Text(if (archived.isCard) "Archived card" else "Archived account") },
+            text = { Text("Restore ${archived.name} in $location before changing this transaction.") },
             confirmButton = { TextButton(onClick = dismiss) { Text("OK") } }
         )
         return
@@ -48,7 +49,9 @@ fun EntryEditor(
     var bank by rememberSaveable {
         mutableStateOf(initialAccount?.takeUnless { it.isCard }?.id ?: preferences.startingAccount(data))
     }
-    var credit by rememberSaveable { mutableStateOf(initialAccount?.isCard == true) }
+    var credit by rememberSaveable {
+        mutableStateOf(initialAccount?.isCard ?: (bank.isEmpty() && data.activeCards.isNotEmpty()))
+    }
     var card by rememberSaveable {
         mutableStateOf(initialAccount?.takeIf { it.isCard }?.id ?: data.activeCards.firstOrNull()?.id.orEmpty())
     }
@@ -65,17 +68,18 @@ fun EntryEditor(
     val originalCategory = entry?.takeIf { it.kind == kind && it.category == category }
         ?.let { data.categoriesById[it.category] }
     val transfer = kind == Kind.TRANSFER
-    val accounts = data.standardAccounts.map { it.id to it.name }
+    val accounts = data.activeStandardAccounts.map { it.id to it.name }
     val cards = data.activeCards.map { it.id to it.name }
     val destinations = accounts.filter { it.first != source } + cards.map { it.first to "Card · ${it.second}" }
-    val receiver = target.takeIf { it.isNotBlank() && it != source } ?: destinations.firstOrNull()?.first
+    val receiver = target.takeIf { id -> destinations.any { it.first == id } } ?: destinations.firstOrNull()?.first
     val value = parseAmount(amount)
     val receivingCard = data.accountsById[receiver]?.takeIf { transfer && it.isCard }
+    val sourceBalance = balances[source]
     val payment = receivingCard?.let {
-        CardPayment(balances.getValue(it.id), balances.getValue(source), value ?: 0L)
+        CardPayment(balances.getValue(it.id), sourceBalance ?: return@let null, value ?: 0L)
     }
     var confirmSurplus by rememberSaveable { mutableStateOf(false) }
-    val ready = value != null && value > 0 && when {
+    val ready = sourceBalance != null && value != null && value > 0 && when {
         paymentCard != null -> receiver == paymentCard && payment?.canSettle == true
         transfer -> receiver != null
         else -> originalCategory != null || categories.any { it.id == category }
@@ -167,7 +171,11 @@ fun EntryEditor(
                 Picker("Account", bank, accounts) { bank = it }
             }
         }
-        if (transfer && destinations.isEmpty()) Text("Add a second account in Accounts to transfer money.", color = Muted)
+        if (sourceBalance == null) {
+            Text("Add or restore an account in Accounts to continue.", color = Muted)
+        } else if (transfer && destinations.isEmpty()) {
+            Text("Add a second account in Accounts to transfer money.", color = Muted)
+        }
         OutlinedTextField(
             value = title, onValueChange = { title = it }, label = { Text("Title (optional)") },
             modifier = Modifier.fillMaxWidth(), singleLine = true

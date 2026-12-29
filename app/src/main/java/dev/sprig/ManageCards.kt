@@ -18,14 +18,14 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 
 @Composable
-fun CardsHeader(back: () -> Unit, add: () -> Unit) {
+fun ManagementHeader(title: String, addLabel: String, back: () -> Unit, add: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        Text("Manage cards", Modifier.weight(1f), fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        TextButton(onClick = add) { Text("Add card") }
+        Text(title, Modifier.weight(1f), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        TextButton(onClick = add) { Text(addLabel) }
     }
 }
 
@@ -89,7 +89,7 @@ fun ManageCardsScreen(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 if (balance > 0) CardAmount("Credit balance", balance)
-                else CardAmount("Outstanding", -balance)
+                else CardAmount("Outstanding", balance.amountOwed())
                 CardAmount("Credit limit", requireNotNull(card.creditLimit))
                 if (available < 0) CardAmount("Over limit by", -available)
                 else CardAmount("Available", available)
@@ -114,7 +114,7 @@ fun ManageCardsScreen(
             if (expanded) {
                 items(data.archivedCards, key = { it.id }) { card ->
                     Panel {
-                        Heading(card.name, "Restore") { save(LedgerChange.RestoreCard(card.id)) }
+                        Heading(card.name, "Restore") { save(LedgerChange.RestoreAccount(card.id)) }
                         TextButton(onClick = { history(card.id) }) { Text("View transactions") }
                     }
                 }
@@ -122,21 +122,21 @@ fun ManageCardsScreen(
         }
     }
     data.accountsById[removing]?.let { card ->
-        val reason = remember(data, card.id) { data.cardRemoval(card.id, balances) }
+        val reason = remember(data, card.id) { data.accountRemoval(card.id, balances) }
         val dismiss = { removing = null }
         when (reason) {
-            CardRemoval.DELETE -> Confirm(
+            AccountRemoval.DELETE -> Confirm(
                 "Delete ${card.name}?", "This unused card will be permanently deleted.", "Delete",
                 dismiss, { dismiss(); save(LedgerChange.DeleteCard(card.id)) }
             )
-            CardRemoval.ARCHIVE -> Confirm(
+            AccountRemoval.ARCHIVE -> Confirm(
                 "Archive ${card.name}?", "Your transactions will stay in Activity. You can restore this card later.",
-                "Archive", dismiss, { dismiss(); save(LedgerChange.ArchiveCard(card.id)) }
+                "Archive", dismiss, { dismiss(); save(LedgerChange.ArchiveAccount(card.id)) }
             )
             else -> {
                 val message = when (reason) {
-                    CardRemoval.PENDING -> "Resolve pending transactions before removing this card."
-                    CardRemoval.DEBT -> "Settle the outstanding balance before removing this card."
+                    AccountRemoval.PENDING -> "Resolve pending transactions before removing this card."
+                    AccountRemoval.DEBT -> "Settle the outstanding balance before removing this card."
                     else -> "Reconcile the credit balance before removing this card."
                 }
                 AlertDialog(

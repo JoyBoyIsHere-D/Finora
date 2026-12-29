@@ -64,7 +64,7 @@ interface LedgerDao {
         SELECT EXISTS(SELECT 1 FROM Entry e JOIN Account a
         ON a.id = e.account OR a.id = e.destination WHERE e.id = :id AND a.archived = 1)
     """)
-    suspend fun involvesArchivedCard(id: String): Boolean
+    suspend fun involvesArchivedAccount(id: String): Boolean
     @Query("DELETE FROM Budget WHERE id = :id") suspend fun deleteBudget(id: String)
 
     @Query("DELETE FROM Entry") suspend fun clearEntries()
@@ -135,31 +135,31 @@ class LedgerStore(private val database: SprigDatabase) {
                 require(previous == null || previous.accountType == change.account.accountType)
                 saveAccounts(listOf(change.account))
             }
-            is LedgerChange.ArchiveCard -> {
+            is LedgerChange.ArchiveAccount -> {
                 val data = snapshot()
-                val card = data.accountsById.getValue(change.id)
-                require(!card.archived && data.cardRemoval(card.id, data.balances()) == CardRemoval.ARCHIVE)
-                saveAccounts(listOf(card.copy(archived = true)))
+                val account = data.accountsById.getValue(change.id)
+                require(!account.archived && data.accountRemoval(account.id, data.balances()) == AccountRemoval.ARCHIVE)
+                saveAccounts(listOf(account.copy(archived = true)))
             }
-            is LedgerChange.RestoreCard -> {
-                val card = accounts().single { it.id == change.id && it.isCard && it.archived }
-                saveAccounts(listOf(card.copy(archived = false)))
+            is LedgerChange.RestoreAccount -> {
+                val account = accounts().single { it.id == change.id && it.archived }
+                saveAccounts(listOf(account.copy(archived = false)))
             }
             is LedgerChange.DeleteCard -> {
                 val data = snapshot()
                 require(!data.accountsById.getValue(change.id).archived)
-                require(data.cardRemoval(change.id, data.balances()) == CardRemoval.DELETE)
+                require(data.accountRemoval(change.id, data.balances()) == AccountRemoval.DELETE)
                 deleteCard(change.id)
             }
             is LedgerChange.SaveCategory -> saveCategories(listOf(change.category))
             is LedgerChange.SaveEntry -> {
                 require(change.entry.date.year in CALENDAR_YEARS)
-                require(!involvesArchivedCard(change.entry.id))
+                require(!involvesArchivedAccount(change.entry.id))
                 require(accounts().none { it.archived && change.entry.involves(it.id) })
                 saveEntries(listOf(change.entry))
             }
             is LedgerChange.DeleteEntry -> {
-                require(!involvesArchivedCard(change.id))
+                require(!involvesArchivedAccount(change.id))
                 deleteEntry(change.id)
             }
             is LedgerChange.SaveBudget -> saveBudgets(listOf(change.budget))

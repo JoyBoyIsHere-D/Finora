@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,13 +46,18 @@ fun SettingsHeader(back: () -> Unit) {
 @Composable
 fun SettingsScreen(
     padding: PaddingValues,
-    accounts: List<Account>,
+    data: Ledger,
     onChange: (Preferences) -> Unit,
     onImport: () -> Unit,
     onBackup: () -> Unit,
-    onRestore: () -> Unit
+    onRestore: () -> Unit,
+    restoreAccount: (String) -> Unit,
+    showAccountHistory: (String) -> Unit
 ) {
     val prefs = LocalPreferences.current
+    val accounts = data.activeStandardAccounts
+    val archived = data.archivedStandardAccounts
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
@@ -98,6 +105,27 @@ fun SettingsScreen(
                 ) { onChange(prefs.copy(defaultKind = it)) }
                 Toggle(Icons.Rounded.Dialpad, "Open keypad", prefs.focusAmount, "Start in the amount field") {
                     onChange(prefs.copy(focusAmount = it))
+                }
+            }
+        }
+        item {
+            Group("Accounts") {
+                SettingRow(
+                    Icons.Rounded.Archive, "Archived accounts",
+                    if (archived.size == 1) "1 account" else "${archived.size} accounts",
+                    Modifier.clickable(role = Role.Button) { showArchived = !showArchived }
+                ) {
+                    val icon = if (showArchived) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore
+                    Icon(icon, if (showArchived) "Collapse" else "Expand", tint = Muted)
+                }
+            }
+        }
+        if (showArchived) {
+            if (archived.isEmpty()) item { Panel { Text("No archived accounts", color = Muted) } }
+            items(archived, key = { "archived-account-${it.id}" }) { account ->
+                Panel {
+                    Heading(account.name, "Restore") { restoreAccount(account.id) }
+                    TextButton(onClick = { showAccountHistory(account.id) }) { Text("View transactions") }
                 }
             }
         }

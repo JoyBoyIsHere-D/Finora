@@ -130,20 +130,30 @@ private fun Finora(model: TrackerModel) {
     val pager = rememberPagerState(initialPage = currentMonth.pageIndex()) { LAST_MONTH.pageIndex() + 1 }
     var lastCurrentPage by rememberSaveable { mutableIntStateOf(currentMonth.pageIndex()) }
     val scope = rememberCoroutineScope()
-    val cardScreenState = rememberSaveableStateHolder()
+    val screenState = rememberSaveableStateHolder()
     var managingCards by rememberSaveable { mutableStateOf(false) }
+    var managingCategories by rememberSaveable { mutableStateOf(false) }
     var editor by rememberSaveable { mutableStateOf<Editor?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var origin by rememberSaveable { mutableStateOf<ActivityOrigin?>(null) }
+    var archiveReturnTab by rememberSaveable { mutableStateOf<Tab?>(null) }
     val activityFilter = rememberSaveable(saver = HistoryFilter.Saver) { HistoryFilter() }
     val linkedFilter = rememberSaveable(saver = HistoryFilter.Saver) { HistoryFilter() }
+    val archivedAccountFilter = rememberSaveable(saver = HistoryFilter.Saver) { HistoryFilter() }
     LaunchedEffect(ledger?.accounts, ledger?.categories) {
         ledger?.let {
             activityFilter.reconcile(it)
             linkedFilter.reconcile(it)
+            archivedAccountFilter.reconcile(it)
         }
     }
     fun leaveActivity() {
+        archiveReturnTab?.let { previous ->
+            tab = previous
+            archiveReturnTab = null
+            editor = Editor.SETTINGS
+            return
+        }
         managingCards = origin == ActivityOrigin.CARDS
         tab = origin?.tab ?: Tab.HOME
         origin = null
@@ -151,6 +161,7 @@ private fun Finora(model: TrackerModel) {
     BackHandler(tab != Tab.HOME && editor == null) {
         when {
             managingCards -> managingCards = false
+            managingCategories -> managingCategories = false
             tab == Tab.HISTORY -> leaveActivity()
             else -> tab = Tab.HOME
         }
@@ -166,7 +177,7 @@ private fun Finora(model: TrackerModel) {
 
     LaunchedEffect(editStatus) {
         if (editStatus == EditStatus.SAVED) {
-            editor = null
+            if (editor != Editor.SETTINGS) editor = null
             model.acknowledgeEdit()
         }
     }
@@ -184,13 +195,18 @@ private fun Finora(model: TrackerModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            if (managingCards) CardsHeader({ managingCards = false }, { open(Editor.CARD) })
+            if (managingCards) ManagementHeader("Manage cards", "Add card", { managingCards = false }) {
+                open(Editor.CARD)
+            }
+            else if (managingCategories) ManagementHeader(
+                "Categories", "Add category", { managingCategories = false }
+            ) { open(Editor.CATEGORY) }
             else if (settingsOpen) SettingsHeader(::close)
             else Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 10.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (tab == Tab.HISTORY && origin != null) {
+                if (tab == Tab.HISTORY && (origin != null || archiveReturnTab != null)) {
                     IconButton(onClick = ::leaveActivity) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
                     }
@@ -207,13 +223,15 @@ private fun Finora(model: TrackerModel) {
                     if (tab == Tab.HOME) appName else tab.title,
                     Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.Bold
                 )
-                IconButton(onClick = { open(Editor.SETTINGS) }) {
-                    Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.primary)
+                if (archiveReturnTab == null) {
+                    IconButton(onClick = { open(Editor.SETTINGS) }) {
+                        Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         },
         bottomBar = {
-            if (!settingsOpen && !managingCards) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+            if (!settingsOpen && !managingCards && !managingCategories) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 Tab.entries.forEach { page ->
                     if (page == Tab.BUDGETS) {
                         FilledIconButton(
@@ -226,7 +244,10 @@ private fun Finora(model: TrackerModel) {
                     NavigationBarItem(
                         selected = tab == page,
                         onClick = {
-                            if (page != Tab.HISTORY) origin = null
+                            if (page != Tab.HISTORY) {
+                                origin = null
+                                archiveReturnTab = null
+                            }
                             tab = page
                         },
                         icon = { Icon(page.icon, null) },
@@ -269,12 +290,14 @@ private fun Finora(model: TrackerModel) {
             close()
         }
         if (managingCards) {
-            cardScreenState.SaveableStateProvider("cards") {
+            screenState.SaveableStateProvider("cards") {
                 ManageCardsScreen(data, balances, today, content, ::open, ::showAccountHistory, model::edit)
             }
+        } else if (managingCategories) {
+            ManageCategoriesScreen(data, content) { open(Editor.CATEGORY, it) }
         } else if (!settingsOpen && tab == Tab.ACCOUNTS) {
             LazyColumn(content, contentPadding = contentPadding, verticalArrangement = spacing) {
-                accounts(data, balances, { managingCards = true }, ::open)
+                accounts(data, balances, today, { managingCards = true }, { managingCategories = true }, ::open)
             }
         } else if (!settingsOpen) {
             HorizontalPager(pager, modifier = content, pageSpacing = 8.dp) { page ->
@@ -298,7 +321,14 @@ private fun Finora(model: TrackerModel) {
                                 data, summary, data.homeBalances(balances), preferences, spending, budgetProgress,
                                 { open(Editor.ENTRY) }, editEntry, editBudget, { tab = Tab.BUDGETS }, ::showHistory
                             )
-                            Tab.HISTORY -> history(data, summary, if (origin == null) activityFilter else linkedFilter, editEntry)
+                            Tab.HISTORY -> {
+                                val filter = when {
+                                    archiveReturnTab != null -> archivedAccountFilter
+                                    origin != null -> linkedFilter
+                                    else -> activityFilter
+                                }
+                                history(data, summary, filter, editEntry)
+                            }
                             Tab.BUDGETS -> budgets(data, summary, budgetProgress, editBudget, { open(Editor.BUDGET_MANAGER) }, ::showHistory)
                             Tab.ACCOUNTS -> Unit
                         }
@@ -320,16 +350,25 @@ private fun Finora(model: TrackerModel) {
             Editor.CATEGORY -> CategoryEditor(data, data.categoriesById[editingId], ::close, save)
             Editor.BUDGET -> BudgetEditor(data, data.budgets.find { it.id == editingId }, selectedMonth, today, ::close, save)
             Editor.BUDGET_MANAGER -> BudgetManager(data.budgets, ::close) { editBudget(it) }
-            Editor.SETTINGS -> SettingsScreen(
-                padding = padding,
-                accounts = data.standardAccounts,
-                onChange = model::updatePreferences,
-                onImport = {
-                    importCsv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
-                },
-                onBackup = { backup.launch("$appName-$today.json") },
-                onRestore = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
-            )
+            Editor.SETTINGS -> screenState.SaveableStateProvider("settings") {
+                SettingsScreen(
+                    padding = padding,
+                    data = data,
+                    onChange = model::updatePreferences,
+                    onImport = {
+                        importCsv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
+                    },
+                    onBackup = { backup.launch("$appName-$today.json") },
+                    onRestore = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    restoreAccount = { save(LedgerChange.RestoreAccount(it)) },
+                    showAccountHistory = { id ->
+                        archivedAccountFilter.reset(selectedAccount = id)
+                        archiveReturnTab = tab
+                        tab = Tab.HISTORY
+                        close()
+                    }
+                )
+            }
             null -> Unit
         }
         when (editStatus) {

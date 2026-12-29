@@ -39,6 +39,14 @@ class CashewCsvTest {
         assertEquals(1, read(row, base = saved).duplicates)
     }
 
+    @Test fun archivedBankRejectsNewImportsWithoutRecreatingTheAccount() {
+        val bank = Account("bank", "Bank", 0, archived = true)
+        val saved = ledger.copy(accounts = ledger.accounts + bank)
+        val row = purchase.replaceFirst("Cash", "Bank")
+        val failure = assertThrows(CsvIssue::class.java) { read(row, base = saved) }
+        assertTrue(failure.message.orEmpty().contains("Archived accounts"))
+    }
+
     @Test fun quotedCsvAndBomRetainDatesTitlesAndNotes() {
         val batch = read(purchase)
         val entry = batch.entries.single()

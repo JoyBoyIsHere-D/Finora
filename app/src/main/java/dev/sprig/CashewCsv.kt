@@ -91,7 +91,8 @@ object CashewCsv {
                     Account(newId(), record.account, 0)
                 }
                 if (account.archived) {
-                    throw CsvIssue("Restore ${account.name} in Manage cards before importing new transactions.")
+                    val location = if (account.isCard) "Manage cards" else "Settings → Archived accounts"
+                    throw CsvIssue("Restore ${account.name} in $location before importing new transactions.")
                 }
                 if (account.isCard && record.kind != Kind.EXPENSE) {
                     throw CsvIssue("Income cannot be imported into a credit card. Rename the CSV account first.")

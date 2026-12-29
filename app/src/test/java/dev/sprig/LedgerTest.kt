@@ -73,6 +73,51 @@ class LedgerTest {
         assertEquals(12550L, summary.spending["food"])
     }
 
+    @Test fun archivedBankKeepsTransactionsTheirAccountsAndHistoricalTotals() {
+        val bank = ledger.accountsById.getValue("bank").copy(opening = 0)
+        val cash = ledger.accountsById.getValue("cash")
+        val active = ledger.copy(
+            accounts = listOf(bank, cash),
+            entries = listOf(expense.copy(account = "bank", amount = 20000), transfer, income)
+        )
+        val archived = active.copy(accounts = listOf(bank.copy(archived = true), cash))
+        active.validate()
+        archived.validate()
+
+        assertEquals(AccountRemoval.ARCHIVE, active.accountRemoval("bank", active.balances()))
+        assertEquals(active.entries, archived.entries)
+        assertEquals("Bank", archived.accountsById.getValue(transfer.account).name)
+        assertEquals("bank", archived.archivedAccountFor(transfer)?.id)
+        val filter = HistoryFilter().apply { reset(selectedAccount = "bank") }
+        filter.reconcile(archived)
+        assertTrue(archived.entries.all { filter.matches(it, archived) })
+        assertEquals(active.month(month).spent, archived.month(month).spent)
+        val today = LocalDate.ofEpochDay(day)
+        assertEquals(active.budgetProgress(month, today), archived.budgetProgress(month, today))
+        assertEquals(listOf("cash"), archived.activeStandardAccounts.map { it.id })
+        assertEquals("cash", Preferences(defaultAccount = "bank").startingAccount(archived))
+        assertEquals(archived, decodeLedgerBackup(Json.encodeToString(archived)))
+    }
+
+    @Test fun standardAccountRemovalRequiresAZeroBalanceAndNoPendingEntries() {
+        fun removal(data: Ledger) = data.accountRemoval("bank", data.balances())
+        assertEquals(AccountRemoval.SURPLUS, removal(ledger))
+        val bank = Account("bank", "Bank", 0)
+        val empty = ledger.copy(accounts = listOf(bank), entries = emptyList())
+        assertEquals(AccountRemoval.ARCHIVE, removal(empty))
+        val purchase = expense.copy(account = "bank")
+        assertEquals(AccountRemoval.DEBT, removal(empty.copy(entries = listOf(purchase))))
+        val pending = empty.copy(entries = listOf(purchase.copy(pending = true)))
+        assertEquals(AccountRemoval.PENDING, removal(pending))
+        assertThrows(IllegalArgumentException::class.java) {
+            pending.copy(accounts = listOf(bank.copy(archived = true))).validate()
+        }
+        val allArchived = empty.copy(accounts = listOf(bank.copy(archived = true)))
+        allArchived.validate()
+        assertTrue(allArchived.activeStandardAccounts.isEmpty())
+        assertEquals("", Preferences(defaultAccount = "bank").startingAccount(allArchived))
+    }
+
     @Test fun firstDayOfNewYearStartsNewBudgetPeriod() {
         val updated = ledger.copy(entries = ledger.entries + expense.copy(id = "d", day = day + 1))
         assertEquals(12550L, updated.month(month).spent)

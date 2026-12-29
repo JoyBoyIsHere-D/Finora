@@ -90,7 +90,7 @@ data class Entry(
     fun involves(id: String) = account == id || destination == id
 }
 
-enum class CardRemoval { DELETE, ARCHIVE, DEBT, SURPLUS, PENDING }
+enum class AccountRemoval { DELETE, ARCHIVE, DEBT, SURPLUS, PENDING }
 
 const val LEDGER_VERSION = 7
 
@@ -104,7 +104,8 @@ data class Ledger(
 ) {
     // Derived lookups belong to this snapshot and are excluded from JSON backups.
     val accountsById by lazy { accounts.associateBy { it.id } }
-    val standardAccounts by lazy { accounts.filterNot { it.isCard } }
+    val activeStandardAccounts by lazy { accounts.filter { !it.isCard && !it.archived } }
+    val archivedStandardAccounts by lazy { accounts.filter { !it.isCard && it.archived } }
     val activeCards by lazy { accounts.filter { it.isCard && !it.archived } }
     val archivedCards by lazy { accounts.filter { it.isCard && it.archived } }
     val categoriesById by lazy { categories.associateBy { it.id } }
@@ -141,19 +142,19 @@ data class Ledger(
 
     fun categoriesFor(kind: Kind): List<Category> = categories.filter { categoryUsage(it).accepts(kind) }
 
-    fun cardRemoval(id: String, balances: Map<String, Long>): CardRemoval {
-        require(accountsById.getValue(id).isCard)
+    fun accountRemoval(id: String, balances: Map<String, Long>): AccountRemoval {
+        val account = accountsById.getValue(id)
         val balance = balances.getValue(id)
         return when {
-            entries.any { it.pending && it.involves(id) } -> CardRemoval.PENDING
-            balance < 0 -> CardRemoval.DEBT
-            balance > 0 -> CardRemoval.SURPLUS
-            entries.any { it.involves(id) } -> CardRemoval.ARCHIVE
-            else -> CardRemoval.DELETE
+            entries.any { it.pending && it.involves(id) } -> AccountRemoval.PENDING
+            balance < 0 -> AccountRemoval.DEBT
+            balance > 0 -> AccountRemoval.SURPLUS
+            account.isCard && entries.none { it.involves(id) } -> AccountRemoval.DELETE
+            else -> AccountRemoval.ARCHIVE
         }
     }
 
-    fun archivedCardFor(entry: Entry): Account? =
+    fun archivedAccountFor(entry: Entry): Account? =
         accountsById[entry.account]?.takeIf { it.archived }
             ?: accountsById[entry.destination]?.takeIf { it.archived }
 
@@ -166,8 +167,8 @@ data class Ledger(
         require(accounts.distinctBy { it.name.ledgerNameKey() }.size == accounts.size)
         require(categories.distinctBy { it.name.ledgerNameKey() }.size == categories.size)
         require(accounts.all { it.name.isNotBlank() && it.opening in -MAX_PAISE..MAX_PAISE })
-        require(standardAccounts.isNotEmpty())
-        require(standardAccounts.all { !it.archived && it.creditLimit == null && it.paymentDueDay == null })
+        require(accounts.any { !it.isCard })
+        require(accounts.filterNot { it.isCard }.all { it.creditLimit == null && it.paymentDueDay == null })
         require((activeCards + archivedCards).all {
             it.opening <= 0 && (it.creditLimit ?: 0L) in 1..MAX_PAISE && (it.paymentDueDay ?: 0) in 1..31
         })
@@ -187,10 +188,11 @@ data class Ledger(
                 require(it.destination == null && it.category in categoryIds)
             }
         }
-        if (archivedCards.isNotEmpty()) {
+        val archived = accounts.filter { it.archived }
+        if (archived.isNotEmpty()) {
             val totals = balances()
-            require(archivedCards.all { totals.getValue(it.id) == 0L })
-            require(entries.none { it.pending && archivedCardFor(it) != null })
+            require(archived.all { totals.getValue(it.id) == 0L })
+            require(entries.none { it.pending && archivedAccountFor(it) != null })
         }
         require(budgets.distinctBy { it.id }.size == budgets.size)
         budgets.forEach { budget ->
@@ -217,9 +219,9 @@ data class Ledger(
     }
 
     fun homeBalances(balances: Map<String, Long>) = HomeBalances(
-        cashAndBank = standardAccounts.sumOf { balances.getValue(it.id) },
+        cashAndBank = activeStandardAccounts.sumOf { balances.getValue(it.id) },
         // A surplus on one card cannot settle debt on another.
-        creditOwed = activeCards.sumOf { -balances.getValue(it.id).coerceAtMost(0L) }
+        creditOwed = activeCards.sumOf { balances.getValue(it.id).amountOwed() }
     )
 
     fun month(period: YearMonth): Summary {
@@ -306,13 +308,15 @@ data class HomeBalances(val cashAndBank: Long, val creditOwed: Long) {
     val isNegative: Boolean get() = cashAndBank < 0
 }
 
+internal fun Long.amountOwed(): Long = -coerceAtMost(0L)
+
 // Use balances before the edited transfer so the original payment is counted only once.
 internal data class CardPayment(
     val cardBalance: Long,
     val sourceBalance: Long,
     val amount: Long
 ) {
-    val outstanding: Long get() = -cardBalance.coerceAtMost(0L)
+    val outstanding: Long get() = cardBalance.amountOwed()
     val creditAfterPayment: Long get() = (cardBalance + amount).coerceAtLeast(0L)
     val insufficientFunds: Boolean get() = amount > sourceBalance
     val canSettle: Boolean get() = amount in 1..outstanding

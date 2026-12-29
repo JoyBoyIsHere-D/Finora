@@ -169,15 +169,14 @@ class CreditCardTest {
     }
 
     @Test fun removalChecksPendingTransactionsSurplusDebtAndHistory() {
-        fun removal(data: Ledger) = data.cardRemoval(card.id, data.balances())
-        assertEquals(CardRemoval.DELETE, ledger.cardRemoval(second.id, ledger.balances()))
-        assertEquals(CardRemoval.DEBT, removal(ledger))
-        assertEquals(CardRemoval.DEBT, removal(ledger.copy(entries = emptyList())))
-        assertEquals(CardRemoval.SURPLUS, removal(ledger.copy(entries = listOf(payment))))
+        fun removal(data: Ledger) = data.accountRemoval(card.id, data.balances())
+        assertEquals(AccountRemoval.DELETE, ledger.accountRemoval(second.id, ledger.balances()))
+        assertEquals(AccountRemoval.DEBT, removal(ledger))
+        assertEquals(AccountRemoval.DEBT, removal(ledger.copy(entries = emptyList())))
+        assertEquals(AccountRemoval.SURPLUS, removal(ledger.copy(entries = listOf(payment))))
         val settled = ledger.copy(entries = listOf(payment.copy(amount = 500)))
-        assertEquals(CardRemoval.ARCHIVE, removal(settled))
-        assertEquals(CardRemoval.PENDING, removal(settled.copy(entries = settled.entries + purchase.copy(pending = true))))
-        assertThrows(IllegalArgumentException::class.java) { ledger.cardRemoval(bank.id, ledger.balances()) }
+        assertEquals(AccountRemoval.ARCHIVE, removal(settled))
+        assertEquals(AccountRemoval.PENDING, removal(settled.copy(entries = settled.entries + purchase.copy(pending = true))))
     }
 
     @Test fun archivedCardsKeepHistoryButStayOutOfActiveCards() {
@@ -187,8 +186,8 @@ class CreditCardTest {
         data.validate()
         assertEquals(listOf(second), data.activeCards)
         assertEquals(listOf(archived), data.archivedCards)
-        assertEquals(archived, data.archivedCardFor(purchase))
-        assertEquals(archived, data.archivedCardFor(payment))
+        assertEquals(archived, data.archivedAccountFor(purchase))
+        assertEquals(archived, data.archivedAccountFor(payment))
         assertEquals(paid.month(month).spent, data.month(month).spent)
         assertEquals(paid.budgetProgress(month, today), data.budgetProgress(month, today))
         assertEquals(paid.homeBalances(paid.balances()), data.homeBalances(data.balances()))
@@ -196,7 +195,7 @@ class CreditCardTest {
         assertEquals(paid, decodeLedgerBackup(Json.encodeToString(paid.copy(version = 3))))
     }
 
-    @Test fun cannotArchiveStandardAccountsOrCardsWithUnresolvedBalancesOrPendingActivity() {
+    @Test fun cannotArchiveAccountsWithUnresolvedBalancesOrPendingActivity() {
         val archived = ledger.copy(accounts = listOf(bank, card.copy(archived = true)))
         assertThrows(IllegalArgumentException::class.java) { archived.validate() }
         assertThrows(IllegalArgumentException::class.java) {

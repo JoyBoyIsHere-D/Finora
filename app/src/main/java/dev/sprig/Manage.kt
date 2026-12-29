@@ -40,6 +40,7 @@ fun AccountEditor(
     var opening by rememberSaveable { mutableStateOf(editableAmount(if (card) -initial else initial)) }
     var limit by rememberSaveable { mutableStateOf(account?.creditLimit?.let(::editableAmount).orEmpty()) }
     var day by rememberSaveable { mutableStateOf(account?.paymentDueDay?.toString().orEmpty()) }
+    var confirmRemoval by rememberSaveable { mutableStateOf(false) }
     val creditLimit = parseAmount(limit)
     val dueDay = day.toIntOrNull()
     val validDay = dueDay != null && dueDay in 1..31
@@ -79,6 +80,41 @@ fun AccountEditor(
             TextButton(onClick = { showActivity(account.id) }, modifier = Modifier.fillMaxWidth()) {
                 Text("View account activity")
             }
+            if (!account.isCard && !account.archived) {
+                TextButton(onClick = { confirmRemoval = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Remove account", color = Coral)
+                }
+            }
+        }
+    }
+    if (confirmRemoval && account != null) {
+        val balances = remember(data) { data.balances() }
+        val balance = displayMoney(balances.getValue(account.id))
+        val removal = data.accountRemoval(account.id, balances)
+        if (removal == AccountRemoval.ARCHIVE) {
+            Confirm(
+                "Remove ${account.name}?",
+                "Balance $balance\n\nYour transactions will stay in Activity with this account’s name. " +
+                    "You can restore the account in Settings → Archived accounts.",
+                "Archive",
+                { confirmRemoval = false },
+                {
+                    confirmRemoval = false
+                    save(LedgerChange.ArchiveAccount(account.id))
+                }
+            )
+        } else {
+            val message = if (removal == AccountRemoval.PENDING) {
+                "Resolve pending transactions before removing this account."
+            } else {
+                "Current balance $balance. Bring the balance to zero before removing this account."
+            }
+            AlertDialog(
+                onDismissRequest = { confirmRemoval = false },
+                title = { Text("Cannot remove ${account.name}") },
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = { confirmRemoval = false }) { Text("OK") } }
+            )
         }
     }
 }
