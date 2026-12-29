@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -92,9 +92,7 @@ internal fun CategoryChoiceIcon(
         contentAlignment = Alignment.Center
     ) {
         // Scale the emoji with its fixed-size circle, independently of the category label.
-        val size = with(LocalDensity.current) {
-            (diameter * if (glyph.startsWith("#")) 0.29f else 0.60f).toSp()
-        }
+        val size = badgeTextSize(glyph, diameter)
         Text(
             glyph, Modifier.clearAndSetSemantics {},
             fontSize = size, lineHeight = size, maxLines = 1, color = MaterialTheme.colorScheme.onSurface
@@ -103,20 +101,24 @@ internal fun CategoryChoiceIcon(
 }
 
 @Composable
+private fun badgeTextSize(glyph: String, diameter: Dp) = with(LocalDensity.current) {
+    val scale = if (glyph.startsWith("#")) minOf(0.32f, 1.35f / glyph.length) else 0.56f
+    (diameter * scale).toSp()
+}
+
+@Composable
 fun BadgeIcon(badge: Badge, compact: Boolean = false) {
+    val diameter = if (compact) 28.dp else 42.dp
     Box(
-        Modifier.size(if (compact) 28.dp else 42.dp)
+        Modifier.size(diameter)
             .background(badge.color.copy(alpha = 0.15f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (badge.emoji != null) {
+            val size = badgeTextSize(badge.emoji, diameter)
             Text(
                 badge.emoji, Modifier.clearAndSetSemantics {},
-                fontSize = when {
-                    badge.emoji.startsWith("#") -> if (compact) 10.sp else 13.sp
-                    compact -> 15.sp
-                    else -> 22.sp
-                }, maxLines = 1
+                fontSize = size, lineHeight = size, maxLines = 1
             )
         } else {
             Icon(badge.icon, null, tint = badge.color, modifier = Modifier.size(if (compact) 16.dp else 22.dp))
@@ -134,16 +136,57 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
     )
 }
 
+// Give a long value its own line instead of squeezing the label to a few characters.
 @Composable
-fun Heading(title: String, action: String? = null, onClick: () -> Unit = {}) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        if (action != null) TextButton(onClick = onClick) { Text(action) }
+internal fun LabelAndValue(
+    label: @Composable () -> Unit,
+    value: @Composable () -> Unit
+) {
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            Box { label() }
+            Box { value() }
+        }
+    ) { children, constraints ->
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val trailing = children[1].measure(loose)
+        val remaining = width - trailing.width - 10.dp.roundToPx()
+        val split = remaining < (108.dp * fontScale).roundToPx()
+        val leading = children[0].measure(loose.copy(maxWidth = if (split) width else remaining))
+        val gap = 4.dp.roundToPx()
+        val height = if (split) leading.height + gap + trailing.height else maxOf(leading.height, trailing.height)
+        layout(width, height) {
+            if (split) {
+                leading.placeRelative(0, 0)
+                trailing.placeRelative(0, leading.height + gap)
+            } else {
+                leading.placeRelative(0, (height - leading.height) / 2)
+                trailing.placeRelative(width - trailing.width, (height - trailing.height) / 2)
+            }
+        }
     }
 }
 
 @Composable
-fun DetailRow(badge: Badge, title: String, subtitle: String?, onClick: () -> Unit, end: @Composable () -> Unit) {
+fun Heading(title: String, action: String? = null, onClick: () -> Unit = {}) {
+    val heading: @Composable () -> Unit = {
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+    }
+    if (action == null) heading()
+    else LabelAndValue(heading) { TextButton(onClick = onClick) { Text(action) } }
+}
+
+@Composable
+fun DetailRow(
+    badge: Badge,
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    status: String? = null,
+    end: @Composable () -> Unit
+) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
             .padding(vertical = 5.dp),
@@ -151,14 +194,17 @@ fun DetailRow(badge: Badge, title: String, subtitle: String?, onClick: () -> Uni
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         BadgeIcon(badge)
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        end()
+        LabelAndValue(label = {
+            Column {
+                Text(title, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (status != null) Text(status, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp)
+            }
+        }, value = end)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BalanceCard(balances: HomeBalances, summary: Summary) {
     val dark = isSystemInDarkTheme()
@@ -195,22 +241,32 @@ fun BalanceCard(balances: HomeBalances, summary: Summary) {
                 Spacer(Modifier.height(22.dp))
             }
             HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
-            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FlowTotal("Income", summary.income, Icons.Rounded.SouthWest, Mint)
-                FlowTotal("Spent", summary.spent, Icons.Rounded.NorthEast, Color(0xFFFFB694))
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                val income = displayMoney(summary.income)
+                val spent = displayMoney(summary.spent)
+                val longest = maxOf(income.length, spent.length, 7)
+                val stack = maxWidth < with(LocalDensity.current) { 17.sp.toDp() * (longest * 1.2f) } + 12.dp
+                val cell = if (stack) Modifier.fillMaxWidth() else Modifier.width((maxWidth - 12.dp) / 2)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FlowTotal("Income", income, Icons.Rounded.SouthWest, Mint, cell)
+                    FlowTotal("Spent", spent, Icons.Rounded.NorthEast, Color(0xFFFFB694), cell)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RowScope.FlowTotal(label: String, total: Long, icon: ImageVector, tint: Color) {
-    Column(Modifier.weight(1f)) {
+private fun FlowTotal(label: String, total: String, icon: ImageVector, tint: Color, modifier: Modifier) {
+    Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
             Text(label, color = Color(0xFFCBE4DA), fontSize = 13.sp, modifier = Modifier.padding(start = 5.dp))
         }
-        Text(displayMoney(total), fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
+        Text(total, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
     }
 }
 

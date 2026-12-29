@@ -152,8 +152,7 @@ fun ManageCardsScreen(
 
 @Composable
 private fun CardAmount(label: String, amount: Long) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.weight(1f), color = Muted)
+    LabelAndValue(label = { Text(label, color = Muted) }) {
         Text(displayMoney(amount), fontWeight = FontWeight.SemiBold)
     }
 }

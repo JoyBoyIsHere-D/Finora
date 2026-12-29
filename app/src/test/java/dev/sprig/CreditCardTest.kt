@@ -50,6 +50,36 @@ class CreditCardTest {
         assertEquals(true, HomeBalances(-1, 0).isNegative)
     }
 
+    @Test fun settlementBlocksOverpaymentButShortFundsOnlyWarn() {
+        val full = CardPayment(cardBalance = -500L, sourceBalance = 100L, amount = 500L)
+        assertEquals(true, full.insufficientFunds)
+        assertEquals(true, full.canSettle)
+        assertEquals(false, full.needsConfirmation)
+        assertEquals(true, full.copy(amount = 100L).canSettle)
+        assertEquals(false, full.copy(amount = 0L).canSettle)
+        assertEquals(false, full.copy(amount = -1L).canSettle)
+        val extra = full.copy(amount = 501L)
+        assertEquals(false, extra.canSettle)
+        assertEquals(true, extra.needsConfirmation)
+        assertEquals(1L, extra.creditAfterPayment)
+        assertEquals(551L, extra.copy(cardBalance = 50L).creditAfterPayment)
+    }
+
+    @Test fun paymentEditsUseDebtAndFundsBeforeTheOriginalPayment() {
+        val before = ledger.balances(excludingId = payment.id)
+        val edit = CardPayment(before.getValue(card.id), before.getValue(bank.id), 1_701L)
+        assertEquals(1_701L, edit.outstanding)
+        assertEquals(100_000L, edit.sourceBalance)
+        assertEquals(false, edit.needsConfirmation)
+        val surplus = edit.copy(amount = 1_801L)
+        assertEquals(true, surplus.needsConfirmation)
+        val updated = ledger.copy(entries = listOf(purchase, payment.copy(amount = surplus.amount)))
+        assertEquals(surplus.creditAfterPayment, updated.balances()[card.id])
+        assertEquals(ledger.month(month).spent, updated.month(month).spent)
+        assertEquals(0L, updated.homeBalances(updated.balances()).creditOwed)
+        assertEquals(before, updated.copy(entries = listOf(purchase)).balances())
+    }
+
     @Test fun paymentsReduceDebtWithoutDoubleCountingPurchases() {
         ledger.validate()
         assertEquals(mapOf("bank" to 99_300L, "a" to -1_001L, "b" to 0L), ledger.balances())

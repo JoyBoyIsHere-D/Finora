@@ -3,8 +3,14 @@ package dev.sprig
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -12,9 +18,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -30,20 +42,38 @@ fun SpendingChart(spending: DailySpending) {
     val accent = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
     val peak = days.max().coerceAtLeast(1L)
+    val previous = if (day == null) days.lastIndex else day - 1
+    val next = if (day == null) 0 else day + 1
+    val previousLabel = if (day == null) "Show last day" else "Previous day"
+    val nextLabel = if (day == null) "Show first day" else "Next day"
 
     Panel {
         Heading(if (spending.endsToday) "Last 30 days" else "Daily spending")
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), color = Muted, fontSize = 14.sp)
+        Column(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
             Text(value, fontWeight = FontWeight.SemiBold, color = accent, fontSize = 19.sp)
         }
         Canvas(
             Modifier.fillMaxWidth().height(112.dp)
                 .semantics {
-                    contentDescription = if (spending.endsToday) {
-                        "Daily spending over the last 30 days. Tap a bar for details."
-                    } else {
-                        "Daily spending for the selected month. Tap a bar for details."
+                    contentDescription = "Daily spending chart"
+                    stateDescription = "$label, $value"
+                    customActions = buildList {
+                        if (previous in days.indices) add(CustomAccessibilityAction(previousLabel) {
+                            selected = previous
+                            true
+                        })
+                        if (next in days.indices) add(CustomAccessibilityAction(nextLabel) {
+                            selected = next
+                            true
+                        })
+                        if (day != null) add(CustomAccessibilityAction("Show total") {
+                            selected = null
+                            true
+                        })
                     }
                 }
                 .pointerInput(start, days.size) {
@@ -74,12 +104,31 @@ fun SpendingChart(spending: DailySpending) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (index in listOf(0, days.size / 3, days.size * 2 / 3, days.lastIndex)) {
-                Text(
-                    if (spending.endsToday && index == days.lastIndex) "Today"
-                    else dates.format(start.plusDays(index.toLong()), short = true),
-                    color = Muted, fontSize = 12.sp
-                )
+            Text(dates.format(start, short = true), color = Muted, fontSize = 12.sp)
+            Text(
+                if (spending.endsToday) "Today" else dates.format(start.plusDays(days.lastIndex.toLong()), short = true),
+                color = Muted, fontSize = 12.sp
+            )
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = { selected = previous },
+                enabled = previous in days.indices
+            ) {
+                Icon(Icons.Rounded.ChevronLeft, previousLabel)
+            }
+            if (day == null) {
+                Text("Browse days", Modifier.weight(1f), color = Muted, textAlign = TextAlign.Center)
+            } else {
+                TextButton(onClick = { selected = null }, modifier = Modifier.weight(1f)) {
+                    Text("Show total")
+                }
+            }
+            IconButton(
+                onClick = { selected = next },
+                enabled = next in days.indices
+            ) {
+                Icon(Icons.Rounded.ChevronRight, nextLabel)
             }
         }
     }

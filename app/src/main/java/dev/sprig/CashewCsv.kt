@@ -12,7 +12,8 @@ data class CashewImport(
     val categories: List<Category>,
     val entries: List<Entry>,
     val duplicates: Int,
-    val settled: Int
+    val settled: Int,
+    val conflictingRecords: List<Long> = emptyList()
 )
 
 class CsvIssue(message: String) : IllegalArgumentException(message)
@@ -35,9 +36,9 @@ object CashewCsv {
         if (input.read() != 0xFEFF) input.reset()
         val accounts = ledger.accounts.associateByTo(linkedMapOf()) { it.name.ledgerNameKey() }
         val categories = ledger.categories.associateByTo(linkedMapOf()) { it.name.ledgerNameKey() }
-        val existing = ledger.entries.associateBy { it.id }
-        val occurrences = mutableMapOf<String, Int>()
+        val groups = linkedMapOf<String, MutableList<ImportRow>>()
         val entries = mutableListOf<Entry>()
+        val conflicts = mutableListOf<Long>()
         var duplicates = 0
         var settled = 0
 
@@ -49,17 +50,40 @@ object CashewCsv {
             for (row in csv) {
                 if (!row.isConsistent) row.fail("Unexpected column count")
                 val record = parse(row)
-                val key = record.key(row["date"].trim())
-                val sequence = occurrences.getOrDefault(key, 0)
-                occurrences[key] = sequence + 1
-                val id = "cashew-$key-$sequence"
-                val previous = existing[id]
+                val prefix = "cashew-" + record.key(row["date"].trim())
+                groups.getOrPut(prefix) { mutableListOf() }
+                    .add(ImportRow(record, row.recordNumber, row.getOptional("icon")))
+            }
+        }
+        if (groups.isEmpty()) throw CsvIssue("The CSV has no transactions.")
+        val existing = ledger.entries.filter { it.id.startsWith("cashew-") }
+            .groupBy { it.id.substringBeforeLast('-') }
+        for ((prefix, rows) in groups) {
+            val saved = existing[prefix].orEmpty().sortedBy { it.id }
+            val paid = ArrayDeque(saved.filterNot { it.pending })
+            // Keep local edits pending when another identical bill can safely be posted.
+            val original = rows.first().entry
+            val pending = ArrayDeque(saved.filter { it.pending }.sortedBy { !it.matchesPayment(original, ledger) })
+            // Reserve same-status matches first, even when the export order has changed.
+            val unmatched = rows.filter { row ->
+                val match = if (row.entry.pending) pending.removeLastOrNull() else paid.removeFirstOrNull()
+                match == null
+            }
+            duplicates += rows.size - unmatched.size
+            val used = saved.mapTo(mutableSetOf()) { it.id }
+            var sequence = 0
+            for (row in unmatched) {
+                val record = row.entry
+                val previous = (if (record.pending) paid else pending).removeFirstOrNull()
                 if (previous != null) {
-                    if (previous.pending && !record.pending) {
+                    if (record.pending) {
+                        // An older export must never reopen an already paid entry.
+                        duplicates++
+                    } else if (previous.matchesPayment(record, ledger)) {
                         entries.add(previous.copy(pending = false))
                         settled++
                     } else {
-                        duplicates++
+                        conflicts.add(row.number)
                     }
                     continue
                 }
@@ -75,20 +99,28 @@ object CashewCsv {
                 val original = requireNotNull(record.category)
                 val name = if (original.ledgerNameKey() in categories) original else mergedCategoryName(original)
                 val category = categories.getOrPut(name.ledgerNameKey()) {
-                    Category(newId(), name, symbol(row.getOptional("icon")))
+                    Category(newId(), name, symbol(row.icon))
                 }
+                while ("$prefix-$sequence" in used) sequence++
+                val id = "$prefix-${sequence++}"
                 entries.add(
                     record.copy(id = id, account = account.id, category = category.id)
                 )
             }
         }
-        if (entries.isEmpty() && duplicates == 0) throw CsvIssue("The CSV has no transactions.")
         return CashewImport(
             accounts.values.drop(ledger.accounts.size),
             categories.values.toList().withUniqueSymbols().drop(ledger.categories.size),
-            entries, duplicates, settled
+            entries, duplicates, settled, conflicts.sorted()
         )
     }
+
+    private data class ImportRow(val entry: Entry, val number: Long, val icon: String)
+
+    // Local edits retain the original import ID. Never post a changed financial transaction.
+    private fun Entry.matchesPayment(record: Entry, ledger: Ledger): Boolean =
+        amount == record.amount && kind == record.kind && type == record.type && day == record.day &&
+            ledger.accountsById[account]?.name?.ledgerNameKey() == record.account.ledgerNameKey()
 
     // A CSV has no transaction ID. Preserve repeated identical rows with an occurrence index.
     // Exclude payment status so a later export can settle an existing pending bill.
@@ -126,6 +158,7 @@ object CashewCsv {
         } catch (_: java.time.format.DateTimeParseException) {
             row.fail("Invalid transaction date")
         }
+        if (time.year !in CALENDAR_YEARS) row.fail(TRANSACTION_DATE_ERROR)
         return Entry(
             id = "", kind = if (income) Kind.INCOME else Kind.EXPENSE,
             amount = kotlin.math.abs(amount), account = account, destination = null,

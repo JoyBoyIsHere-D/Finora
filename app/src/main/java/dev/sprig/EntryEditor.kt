@@ -1,14 +1,17 @@
 package dev.sprig
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EntryEditor(
     data: Ledger,
@@ -67,10 +70,27 @@ fun EntryEditor(
     val destinations = accounts.filter { it.first != source } + cards.map { it.first to "Card · ${it.second}" }
     val receiver = target.takeIf { it.isNotBlank() && it != source } ?: destinations.firstOrNull()?.first
     val value = parseAmount(amount)
+    val receivingCard = data.accountsById[receiver]?.takeIf { transfer && it.isCard }
+    val payment = receivingCard?.let {
+        CardPayment(balances.getValue(it.id), balances.getValue(source), value ?: 0L)
+    }
+    var confirmSurplus by rememberSaveable { mutableStateOf(false) }
     val ready = value != null && value > 0 && when {
-        paymentCard != null -> receiver == paymentCard && value <= -balances.getValue(paymentCard)
+        paymentCard != null -> receiver == paymentCard && payment?.canSettle == true
         transfer -> receiver != null
         else -> originalCategory != null || categories.any { it.id == category }
+    }
+
+    fun saveEntry() {
+        val updated = Entry(
+            id = entry?.id ?: newId(), kind = kind, amount = requireNotNull(value),
+            account = source, destination = if (transfer) receiver else null,
+            category = if (transfer) null else category, note = note.trim(), day = day,
+            created = entry?.created ?: System.currentTimeMillis(),
+            title = title.trim(), pending = pending,
+            type = if (transfer) EntryType.REGULAR else entry?.type ?: EntryType.REGULAR
+        )
+        save(LedgerChange.SaveEntry(updated))
     }
 
     val heading = when {
@@ -79,40 +99,48 @@ fun EntryEditor(
         else -> "Edit transaction"
     }
     Sheet(heading, dismiss) {
-        if (paymentCard == null) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            Kind.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = option == kind, onClick = { kind = option },
-                    shape = SegmentedButtonDefaults.itemShape(index, Kind.entries.size),
-                    icon = {}
-                ) { Text(option.label) }
+        if (paymentCard == null) BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth < 288.dp * LocalDensity.current.fontScale) {
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Kind.entries.forEach { option ->
+                        FilterChip(kind == option, { kind = option }, label = { Text(option.label) })
+                    }
+                }
+            } else {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    Kind.entries.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = option == kind, onClick = { kind = option },
+                            shape = SegmentedButtonDefaults.itemShape(index, Kind.entries.size),
+                            icon = {}
+                        ) { Text(option.label) }
+                    }
+                }
             }
         }
-        if (paymentCard != null) {
-            val name = data.accountsById.getValue(paymentCard).name
-            Text("$name · Outstanding ${displayMoney(-balances.getValue(paymentCard))}")
+        if (paymentCard != null && payment != null) {
+            Text("${receivingCard.name} · Outstanding ${displayMoney(payment.outstanding)}")
         }
         TransactionAmount(amount, openInitially = entry == null && preferences.focusAmount) { amount = it }
         if (transfer) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PickerRow { cell ->
                 val label = if (paymentCard == null) "From" else "Pay from"
-                Picker(label, source, accounts, Modifier.weight(1f)) { bank = it }
+                Picker(label, source, accounts, cell) { bank = it }
                 if (paymentCard == null) {
-                    Picker("To", receiver.orEmpty(), destinations, Modifier.weight(1f)) { target = it }
+                    Picker("To", receiver.orEmpty(), destinations, cell) { target = it }
                 }
             }
-            data.accountsById[receiver]?.takeIf { it.isCard }?.let {
-                val owed = (-balances.getValue(it.id)).coerceAtLeast(0)
-                if (paymentCard != null) {
-                    val funds = balances.getValue(source)
-                    Text("Account balance  ${displayMoney(funds)}", color = Muted)
-                    if (value != null && value > funds) {
-                        Text("This payment will leave the account below zero.", color = Coral)
-                    }
-                } else {
-                    Text("${it.name} · Outstanding ${displayMoney(owed)}", color = Muted)
+            if (payment != null) {
+                if (paymentCard == null) {
+                    Text("${receivingCard.name} · Outstanding ${displayMoney(payment.outstanding)}", color = Muted)
                 }
-                if (value != null && value > owed) Text("Payment exceeds outstanding balance.", color = Coral)
+                Text("Account balance  ${displayMoney(payment.sourceBalance)}", color = Muted)
+                if (!pending && value != null && payment.insufficientFunds) {
+                    Text("This payment will leave the account below zero.", color = Coral)
+                }
+                if (!pending && payment.needsConfirmation) {
+                    Text("Payment exceeds outstanding balance.", color = Coral)
+                }
             }
         } else {
             CategoryPicker(category, categories, current = originalCategory) {
@@ -122,7 +150,7 @@ fun EntryEditor(
                 Text("Set a category to ${kind.label} or Both in Accounts → Categories.", color = Muted)
             }
             if (kind == Kind.EXPENSE && cards.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(!credit, { credit = false }, label = { Text("Account") })
                     FilterChip(credit, { credit = true }, label = { Text("Credit card") })
                 }
@@ -161,18 +189,32 @@ fun EntryEditor(
         Actions(
             enabled = ready,
             onSave = {
-                val updated = Entry(
-                    id = entry?.id ?: newId(), kind = kind, amount = requireNotNull(value),
-                    account = source, destination = if (transfer) receiver else null,
-                    category = if (transfer) null else category, note = note.trim(), day = day,
-                    created = entry?.created ?: System.currentTimeMillis(),
-                    title = title.trim(), pending = pending,
-                    type = if (transfer) EntryType.REGULAR else entry?.type ?: EntryType.REGULAR
-                )
-                save(LedgerChange.SaveEntry(updated))
+                if (!pending && payment?.needsConfirmation == true) confirmSurplus = true
+                else saveEntry()
             },
-            onDelete = entry?.let { { save(LedgerChange.DeleteEntry(it.id)) } },
+            deletion = entry?.let { saved ->
+                val name = saved.title.ifBlank { data.categoriesById[saved.category]?.name ?: saved.kind.label }
+                val from = data.accountsById.getValue(saved.account).name
+                val route = saved.destination?.let { "$from → ${data.accountsById.getValue(it).name}" } ?: from
+                val date = preferences.dateStyle.format(saved.date)
+                Deletion("transaction", "$name · ${displayMoney(saved.amount)}\n$route\n$date\n\nThis cannot be undone.") {
+                    save(LedgerChange.DeleteEntry(saved.id))
+                }
+            },
             saveLabel = if (paymentCard == null) "Save" else "Record payment"
         )
+        if (confirmSurplus && ready && paymentCard == null && payment?.needsConfirmation == true) {
+            Confirm(
+                title = "Pay more than you owe?",
+                message = "This payment will leave a credit balance of ${displayMoney(payment.creditAfterPayment)} " +
+                    "on ${receivingCard.name}.",
+                action = "Save payment",
+                cancel = { confirmSurplus = false },
+                confirm = {
+                    confirmSurplus = false
+                    saveEntry()
+                }
+            )
+        }
     }
 }

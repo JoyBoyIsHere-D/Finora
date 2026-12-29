@@ -3,7 +3,8 @@
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:icon="@drawable/ic_sprig"
+        android:icon="@mipmap/ic_finora"
+        android:roundIcon="@mipmap/ic_finora"
         android:label="@string/app_name"
         android:theme="@style/AppTheme">
         <activity

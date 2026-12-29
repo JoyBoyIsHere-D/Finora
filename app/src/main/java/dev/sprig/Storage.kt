@@ -107,7 +107,7 @@ class LedgerStore(private val database: SprigDatabase) {
         val data = snapshot()
         val updated = data.normalizeCategories(mergeCategories)
         if (updated.categories == data.categories) return@withTransaction data
-        updated.validate()
+        updated.validate(allowLegacyEntryDates = true)
         dao.saveCategories(updated.categories.filter { it != data.categoriesById[it.id] })
         if (updated.categories.size < data.categories.size) {
             dao.saveEntries(updated.entries.filterIndexed { i, entry -> entry != data.entries[i] })
@@ -153,6 +153,7 @@ class LedgerStore(private val database: SprigDatabase) {
             }
             is LedgerChange.SaveCategory -> saveCategories(listOf(change.category))
             is LedgerChange.SaveEntry -> {
+                require(change.entry.date.year in CALENDAR_YEARS)
                 require(!involvesArchivedCard(change.entry.id))
                 require(accounts().none { it.archived && change.entry.involves(it.id) })
                 saveEntries(listOf(change.entry))
@@ -166,12 +167,17 @@ class LedgerStore(private val database: SprigDatabase) {
         }
     }
 
-    private suspend fun transaction(change: suspend LedgerDao.() -> Unit): Ledger = database.withTransaction {
+    // Old databases may contain dates beyond the pager. Check incoming rows separately
+    // so an untouched legacy row cannot prevent unrelated edits.
+    private suspend fun transaction(
+        allowLegacyEntryDates: Boolean = true,
+        change: suspend LedgerDao.() -> Unit
+    ): Ledger = database.withTransaction {
         dao.change()
-        snapshot().also { it.validate() }
+        snapshot().also { it.validate(allowLegacyEntryDates) }
     }
 
-    suspend fun restore(data: Ledger) = transaction {
+    suspend fun restore(data: Ledger) = transaction(allowLegacyEntryDates = false) {
         clearEntries()
         clearBudgets()
         clearCategories()
@@ -180,6 +186,7 @@ class LedgerStore(private val database: SprigDatabase) {
     }
 
     suspend fun importCashew(batch: CashewImport) = transaction {
+        require(batch.entries.all { it.date.year in CALENDAR_YEARS })
         val archived = accounts().filter { it.archived }
         require(batch.entries.none { entry -> archived.any { entry.involves(it.id) } })
         saveAccounts(batch.accounts)

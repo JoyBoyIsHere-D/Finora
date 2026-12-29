@@ -22,12 +22,16 @@ fun BudgetManager(budgets: List<Budget>, dismiss: () -> Unit, edit: (String) -> 
     Sheet("Manage budgets", dismiss) {
         budgets.sortedBy { it.name.lowercase() }.forEach { budget ->
             ListItem(
-                headlineContent = { Text(budget.name) },
+                headlineContent = {
+                    Column {
+                        Text(budget.name)
+                        Text(displayMoney(budget.limit), color = MaterialTheme.colorScheme.primary)
+                    }
+                },
                 supportingContent = {
                     val range = listOfNotNull(dates.format(budget.start), budget.end?.let { dates.format(it) })
                     Text("${budget.frequency.label} · ${range.joinToString(" – ")}\n${budget.paymentMethod.label}")
                 },
-                trailingContent = { Text(displayMoney(budget.limit)) },
                 modifier = Modifier.clickable { edit(budget.id) }
             )
         }
@@ -130,7 +134,13 @@ fun BudgetEditor(
                 )
                 save(LedgerChange.SaveBudget(budget))
             },
-            onDelete = existing?.let { budget -> { save(LedgerChange.DeleteBudget(budget.id)) } }
+            deletion = existing?.let { budget ->
+                val scope = if (budget.frequency == BudgetFrequency.ONE_TIME) "this budget" else "all cycles of this budget"
+                Deletion(
+                    "budget",
+                    "${budget.name} · ${displayMoney(budget.limit)}\n\nThis permanently removes $scope. Transactions will stay in Activity."
+                ) { save(LedgerChange.DeleteBudget(budget.id)) }
+            }
         )
     }
     if (showCategories) {

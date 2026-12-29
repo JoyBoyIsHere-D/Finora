@@ -6,14 +6,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 fun LazyListScope.home(
@@ -65,18 +68,37 @@ fun LazyListScope.budgets(
     showHistory: (String?) -> Unit
 ) {
     item {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(onClick = { editBudget(null) }, modifier = Modifier.weight(1f)) { Text("Add budget") }
-            if (data.budgets.isNotEmpty()) {
-                OutlinedButton(onClick = manageBudgets, modifier = Modifier.weight(1f)) { Text("Manage budgets") }
+        if (budgetProgress.isEmpty()) {
+            Panel {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BadgeIcon(Badge(Icons.Rounded.DonutLarge, MaterialTheme.colorScheme.primary))
+                    Text(
+                        if (data.budgets.isEmpty()) "Set your first budget" else "No budgets this month",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        if (data.budgets.isEmpty()) "Set a spending limit for all purchases or selected categories. See how much you have left each day."
+                        else "Add a budget for this month or manage budgets from other months.",
+                        color = Muted, textAlign = TextAlign.Center
+                    )
+                    Button(onClick = { editBudget(null) }) { Text("Add budget") }
+                    if (data.budgets.isNotEmpty()) {
+                        OutlinedButton(onClick = manageBudgets) { Text("Manage budgets") }
+                    }
+                }
+            }
+        } else {
+            PickerRow { cell ->
+                Button(onClick = { editBudget(null) }, modifier = cell) { Text("Add budget") }
+                OutlinedButton(onClick = manageBudgets, modifier = cell) { Text("Manage budgets") }
             }
         }
-    }
-    if (budgetProgress.isEmpty()) item {
-        Panel { Text("No budgets for this month.", color = Muted, style = MaterialTheme.typography.bodyMedium) }
     }
     items(budgetProgress, key = { "budget-${it.budget.id}-${it.period.start}" }) { progress ->
         Panel {
@@ -85,7 +107,7 @@ fun LazyListScope.budgets(
             }
         }
     }
-    item { SpendingPanel(data, summary, showHistory) }
+    if (summary.spent > 0 || budgetProgress.isNotEmpty()) item { SpendingPanel(data, summary, showHistory) }
 }
 
 fun LazyListScope.accounts(

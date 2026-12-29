@@ -157,7 +157,7 @@ data class Ledger(
         accountsById[entry.account]?.takeIf { it.archived }
             ?: accountsById[entry.destination]?.takeIf { it.archived }
 
-    fun validate() {
+    fun validate(allowLegacyEntryDates: Boolean = false) {
         require(version == LEDGER_VERSION && accounts.isNotEmpty() && categories.isNotEmpty())
         val accountIds = accountsById.keys
         val categoryIds = categoriesById.keys
@@ -176,7 +176,10 @@ data class Ledger(
         require(entries.distinctBy { it.id }.size == entries.size)
         entries.forEach {
             require(it.amount in 1..MAX_PAISE && it.account in accountIds)
-            require(it.date.year in 1..9999)
+            val year = it.date.year
+            if (year !in CALENDAR_YEARS && !(allowLegacyEntryDates && year in 1..9999)) {
+                throw TransactionDateIssue()
+            }
             require(!accountsById.getValue(it.account).isCard || it.kind == Kind.EXPENSE)
             if (it.kind == Kind.TRANSFER) {
                 require(it.destination in accountIds && it.destination != it.account && it.category == null)
@@ -285,8 +288,35 @@ data class Ledger(
 
 data class DailySpending(val start: LocalDate, val totals: List<Long>, val endsToday: Boolean)
 
+// Largest remainder rounding keeps the legend at 100% without changing the recorded amounts.
+internal fun spendingPercentages(amounts: List<Long>): List<Int> {
+    require(amounts.all { it >= 0L })
+    val total = amounts.sumOf { it.toBigInteger() }
+    if (total.signum() == 0) return List(amounts.size) { 0 }
+    val shares = amounts.map { (it.toBigInteger() * 100.toBigInteger()).divideAndRemainder(total) }
+    val percentages = shares.map { it[0].toInt() }.toMutableList()
+    val remaining = 100 - percentages.sum()
+    for (index in shares.indices.sortedByDescending { shares[it][1] }.take(remaining)) {
+        percentages[index]++
+    }
+    return percentages
+}
+
 data class HomeBalances(val cashAndBank: Long, val creditOwed: Long) {
     val isNegative: Boolean get() = cashAndBank < 0
+}
+
+// Use balances before the edited transfer so the original payment is counted only once.
+internal data class CardPayment(
+    val cardBalance: Long,
+    val sourceBalance: Long,
+    val amount: Long
+) {
+    val outstanding: Long get() = -cardBalance.coerceAtMost(0L)
+    val creditAfterPayment: Long get() = (cardBalance + amount).coerceAtLeast(0L)
+    val insufficientFunds: Boolean get() = amount > sourceBalance
+    val canSettle: Boolean get() = amount in 1..outstanding
+    val needsConfirmation: Boolean get() = amount > 0 && amount > outstanding
 }
 
 class Summary(val entries: List<Entry>) {

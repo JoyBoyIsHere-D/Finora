@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,19 +22,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.YearMonth
@@ -82,6 +89,10 @@ private enum class Tab(val title: String, val icon: ImageVector) {
     ACCOUNTS("Accounts", Icons.Rounded.AccountBalanceWallet)
 }
 
+private enum class ActivityOrigin(val tab: Tab) {
+    HOME(Tab.HOME), BUDGETS(Tab.BUDGETS), ACCOUNTS(Tab.ACCOUNTS), CARDS(Tab.ACCOUNTS)
+}
+
 enum class Editor { ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CARD, PAY_CARD, CATEGORY, SETTINGS }
 
 @Composable
@@ -90,6 +101,7 @@ private fun Finora(model: TrackerModel) {
     val appName = stringResource(R.string.app_name)
     val ledger by model.data.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
+    val editStatus by model.editStatus.collectAsStateWithLifecycle()
     val preview by model.restorePreview.collectAsStateWithLifecycle()
     val cashew by model.cashewPreview.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -116,25 +128,58 @@ private fun Finora(model: TrackerModel) {
     }
     val currentMonth = YearMonth.from(today)
     val pager = rememberPagerState(initialPage = currentMonth.pageIndex()) { LAST_MONTH.pageIndex() + 1 }
+    var lastCurrentPage by rememberSaveable { mutableIntStateOf(currentMonth.pageIndex()) }
     val scope = rememberCoroutineScope()
+    val cardScreenState = rememberSaveableStateHolder()
     var managingCards by rememberSaveable { mutableStateOf(false) }
     var editor by rememberSaveable { mutableStateOf<Editor?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    val filter = rememberSaveable(saver = HistoryFilter.Saver) { HistoryFilter() }
+    var origin by rememberSaveable { mutableStateOf<ActivityOrigin?>(null) }
+    val activityFilter = rememberSaveable(saver = HistoryFilter.Saver) { HistoryFilter() }
+    val linkedFilter = rememberSaveable(saver = HistoryFilter.Saver) { HistoryFilter() }
     LaunchedEffect(ledger?.accounts, ledger?.categories) {
-        ledger?.let(filter::reconcile)
+        ledger?.let {
+            activityFilter.reconcile(it)
+            linkedFilter.reconcile(it)
+        }
+    }
+    fun leaveActivity() {
+        managingCards = origin == ActivityOrigin.CARDS
+        tab = origin?.tab ?: Tab.HOME
+        origin = null
     }
     BackHandler(tab != Tab.HOME && editor == null) {
-        if (managingCards) managingCards = false else tab = Tab.HOME
+        when {
+            managingCards -> managingCards = false
+            tab == Tab.HISTORY -> leaveActivity()
+            else -> tab = Tab.HOME
+        }
     }
     fun open(kind: Editor, id: String? = null) {
-        if (busy) return
+        if (busy || editStatus != EditStatus.IDLE) return
         editingId = id
         editor = kind
     }
-    fun close() { editor = null }
+    fun close() {
+        if (model.editStatus.value == EditStatus.IDLE) editor = null
+    }
+
+    LaunchedEffect(editStatus) {
+        if (editStatus == EditStatus.SAVED) {
+            editor = null
+            model.acknowledgeEdit()
+        }
+    }
 
     val settingsOpen = editor == Editor.SETTINGS
+    val pagerVisible = ledger != null && tab != Tab.ACCOUNTS && !settingsOpen
+    LaunchedEffect(currentMonth, pagerVisible) {
+        if (!pagerVisible) return@LaunchedEffect
+        val current = currentMonth.pageIndex()
+        val target = pageAfterMonthChange(pager.currentPage, lastCurrentPage, current)
+        if (target != pager.currentPage) pager.scrollToPage(target)
+        lastCurrentPage = current
+    }
     BackHandler(settingsOpen) { close() }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -145,9 +190,18 @@ private fun Finora(model: TrackerModel) {
                 Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 10.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (tab == Tab.HOME) {
-                    Icon(Icons.Rounded.Spa, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                    Spacer(Modifier.width(7.dp))
+                if (tab == Tab.HISTORY && origin != null) {
+                    IconButton(onClick = ::leaveActivity) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
+                    }
+                } else if (tab == Tab.HOME) {
+                    Surface(shape = MaterialTheme.shapes.medium) {
+                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            Image(painterResource(R.drawable.finora_background), null, Modifier.fillMaxSize())
+                            Image(painterResource(R.drawable.finora_mark), null, Modifier.size(24.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(9.dp))
                 }
                 Text(
                     if (tab == Tab.HOME) appName else tab.title,
@@ -172,11 +226,18 @@ private fun Finora(model: TrackerModel) {
                     NavigationBarItem(
                         selected = tab == page,
                         onClick = {
-                            if (page == Tab.HISTORY) filter.reset()
+                            if (page != Tab.HISTORY) origin = null
                             tab = page
                         },
                         icon = { Icon(page.icon, null) },
-                        label = { Text(page.title, fontSize = 11.sp, maxLines = 1) }
+                        label = {
+                            val width = LocalWindowInfo.current.containerSize.width
+                            val size = with(LocalDensity.current) {
+                                val cell = (width.toDp() - 56.dp) / Tab.entries.size
+                                minOf(11.sp.toDp(), ((cell - 8.dp) / 5f).coerceAtLeast(9.dp)).toSp()
+                            }
+                            Text(page.title, fontSize = size, lineHeight = size * 1.25f, maxLines = 1)
+                        }
                     )
                 }
             }
@@ -191,7 +252,8 @@ private fun Finora(model: TrackerModel) {
         }
         val balances = remember(data) { data.balances() }
         fun showHistory(category: String?) {
-            filter.reset(category)
+            linkedFilter.reset(selectedCategory = category)
+            origin = if (tab == Tab.BUDGETS) ActivityOrigin.BUDGETS else ActivityOrigin.HOME
             tab = Tab.HISTORY
         }
         val editEntry = { id: String -> open(Editor.ENTRY, id) }
@@ -200,13 +262,16 @@ private fun Finora(model: TrackerModel) {
         val spacing = Arrangement.spacedBy(14.dp)
         val content = Modifier.fillMaxSize().padding(padding)
         fun showAccountHistory(id: String) {
-            filter.reset(selectedAccount = id)
+            linkedFilter.reset(selectedAccount = id)
+            origin = if (managingCards) ActivityOrigin.CARDS else ActivityOrigin.ACCOUNTS
             managingCards = false
             tab = Tab.HISTORY
             close()
         }
         if (managingCards) {
-            ManageCardsScreen(data, balances, today, content, ::open, ::showAccountHistory, model::edit)
+            cardScreenState.SaveableStateProvider("cards") {
+                ManageCardsScreen(data, balances, today, content, ::open, ::showAccountHistory, model::edit)
+            }
         } else if (!settingsOpen && tab == Tab.ACCOUNTS) {
             LazyColumn(content, contentPadding = contentPadding, verticalArrangement = spacing) {
                 accounts(data, balances, { managingCards = true }, ::open)
@@ -233,7 +298,7 @@ private fun Finora(model: TrackerModel) {
                                 data, summary, data.homeBalances(balances), preferences, spending, budgetProgress,
                                 { open(Editor.ENTRY) }, editEntry, editBudget, { tab = Tab.BUDGETS }, ::showHistory
                             )
-                            Tab.HISTORY -> history(data, summary, filter, editEntry)
+                            Tab.HISTORY -> history(data, summary, if (origin == null) activityFilter else linkedFilter, editEntry)
                             Tab.BUDGETS -> budgets(data, summary, budgetProgress, editBudget, { open(Editor.BUDGET_MANAGER) }, ::showHistory)
                             Tab.ACCOUNTS -> Unit
                         }
@@ -242,13 +307,8 @@ private fun Finora(model: TrackerModel) {
             }
         }
 
-        val save: SaveChange = { change ->
-            if (!busy) {
-                model.edit(change)
-                close()
-            }
-        }
-        val selectedMonth = FIRST_MONTH.plusMonths(pager.currentPage.toLong())
+        val save: SaveChange = model::edit
+        val selectedMonth = if (tab == Tab.ACCOUNTS) currentMonth else FIRST_MONTH.plusMonths(pager.currentPage.toLong())
         when (editor) {
             Editor.ENTRY -> EntryEditor(
                 data, data.entries.find { it.id == editingId }, selectedMonth.defaultDate(today), ::close, save
@@ -271,6 +331,16 @@ private fun Finora(model: TrackerModel) {
                 onRestore = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
             )
             null -> Unit
+        }
+        when (editStatus) {
+            EditStatus.SAVING -> Dialog(onDismissRequest = {}) { CircularProgressIndicator() }
+            EditStatus.FAILED -> AlertDialog(
+                onDismissRequest = model::acknowledgeEdit,
+                title = { Text("Couldn’t save changes") },
+                text = { Text("No changes were saved. Please try again.") },
+                confirmButton = { TextButton(onClick = model::acknowledgeEdit) { Text("OK") } }
+            )
+            else -> Unit
         }
         cashew?.let { batch ->
             CashewPreview(batch, busy, model::cancelImport, model::importCashew)

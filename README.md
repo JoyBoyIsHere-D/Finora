@@ -1,6 +1,6 @@
 # Finora
 
-Finora is an offline Android finance tracker for cash, bank accounts, credit cards and budgets in INR. Record purchases, calculate amounts and track card repayments on your device.
+Finora is an offline Android finance tracker for cash, bank accounts, credit cards and budgets in Indian rupees (₹). Record purchases, calculate amounts and track card repayments on your device.
 
 ## Tech stack
 
@@ -28,7 +28,9 @@ From the repository root, use the Gradle wrapper to build a debug APK and run th
 
 In a POSIX shell, use `./gradlew` with the same tasks. Unit tests run without a device. Open `app/build/reports/tests/testDebugUnitTest/index.html` for test results and `app/build/reports/lint-results-debug.html` for lint results.
 
-The APK is at `app/build/outputs/apk/debug/app-debug.apk`. On a connected device or emulator, run `.\gradlew.bat installDebug` to install it. To update an existing installation, build with the same signing key and install over the previous version. Uninstalling clears the local database.
+The APK is at `app/build/outputs/apk/debug/app-debug.apk`. On a connected device or emulator, run `.\gradlew.bat installDebug` to install it. Look for the ₹ icon in your launcher and on **Home**.
+
+**Updating an existing installation?** [Save a backup](#back-up-and-restore) first. Keep the same application ID and signing key and install over the previous version. Uninstalling clears the local ledger.
 
 ## Start tracking
 
@@ -36,6 +38,10 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`. On a connected device
 2. For credit purchases, go to **Accounts → Manage cards → Add card**. Enter a name, credit limit, monthly due day and any opening debt.
 3. Tap **+** and choose **Expense**, **Income** or **Transfer**. Tap **Amount** to enter a number or calculate it. For an expense, choose a category and pay from **Account** or **Credit card**.
 4. Tap **Set amount** to return to the form, then **Save** to record the transaction. Tap an entry in **Activity** to edit or delete it.
+
+Check the date before saving. On **Home**, **Activity** and **Budgets**, new transactions default to today in the current month or the first day of any other month you’re viewing. Adding from **Accounts** or using **Settle bill** always starts with today’s date.
+
+If you see **Couldn’t save changes**, tap **OK** to return to your draft and retry. The saved record stays unchanged.
 
 ### Calculate an amount
 
@@ -54,7 +60,25 @@ Use the keypad to add, subtract, multiply or divide. The result updates as you t
 | **−₹2,455 Credit** (example) | Total outstanding debt across active cards. The line disappears when nothing is owed. |
 | **Spent** | Cash, bank and card purchases for the selected month. Bill payments are transfers and do not add to spending. |
 
-Swipe left for the next month or right for the previous month on **Home**, **Activity** or **Budgets**. Tap the month name to return to this month. The daily chart shows the last 30 days through today for the current month and the full calendar month for a past month. Future months omit the chart. Tap a bar for its daily total and tap it again for the full period.
+**Home**, **Activity** and **Budgets** share the selected month. Swipe left for the next month or right for the previous month. Tap the month name to return to this month. When a new month begins, Finora follows it if you were viewing the current month. If you were browsing another month, it stays selected.
+
+The daily chart shows the last 30 days through today for the current month and the full calendar month for a past month. Future months omit the chart.
+
+Tap a bar or use the arrows below the chart to browse daily totals. Tap the selected bar again or choose **Show total** to return to the full period. Screen reader users can also navigate days through the chart’s accessibility actions. Category percentages are rounded to whole numbers that add up to 100%.
+
+### Find transactions in Activity
+
+Search by title, note, type, category or account. Searching for an account finds transfers in both directions. **Activity** keeps your search and filters when you switch tabs. **Reset filters** clears them without changing the month.
+
+Links into **Activity** open a separate view for the selected month. Use **Back** to return to the screen you came from.
+
+| Where you start | What you’ll see |
+| --- | --- |
+| **Home → Recent activity → See all** | Every transaction in the month, regardless of your usual filters. |
+| A category under **Spending by category** on **Home** or **Budgets** | The purchases behind that category’s total. Remove **Posted spending only** to include pending expenses and expense corrections. |
+| **View account activity** for an account or **View transactions** for a card | All activity involving that account or card, including transfers in and out. |
+
+Pending payments appear in **Activity** but leave balances and totals unchanged until posted. Search for **Balance correction** to find adjustments that affect balances only.
 
 ## Manage credit cards
 
@@ -69,6 +93,8 @@ Finora records payments offline. **Make the actual payment through your bank or 
 3. The chosen account balance and card debt both decrease by the payment amount. Finora warns if the account would go below zero. You can still record the payment. The settlement form prevents overpayment.
 
 For example, a ₹1,250 card purchase followed by a ₹250 bank payment leaves ₹1,000 owed. Your bank balance falls by ₹250 and **Spent** still includes the original ₹1,250 exactly once.
+
+If you intentionally paid more than you owed, record a **Transfer** to the card or edit the existing payment in **Activity**. Review the resulting credit under **Pay more than you owe?** and tap **Save payment** to confirm. A credit balance on one card never reduces the debt shown for another.
 
 ### Edit or remove a card
 
@@ -86,11 +112,17 @@ Open **Budgets → Add budget** or tap an existing budget. Set the limit, dates 
 
 The choice applies to that budget’s progress and daily allowance. A ₹1,000 card purchase followed by a ₹400 repayment counts as ₹1,000 toward a credit-only budget. Repayments are transfers. Other budgets and Home spending keep their own totals.
 
-One-time budgets include the end date. Weekly, monthly and yearly budgets reset each cycle and can repeat indefinitely or stop on a chosen date. A period appears in every month it overlaps with one spending total for the entire period. Overlapping budgets count matching expenses independently. The daily allowance divides the remaining amount by days left, including today, rounded down to whole paise. Use **Manage budgets** to find a budget outside the selected month. Tap a category in the spending breakdown to see its activity.
+One-time budgets include the end date. Weekly, monthly and yearly budgets reset each cycle and can repeat indefinitely or stop on a chosen date. A period appears in every month it overlaps with one spending total for the entire period. Overlapping budgets count matching expenses independently. The daily allowance divides the remaining amount by days left, including today, rounded down to whole paise.
 
-In **Accounts → Categories**, tap a category and choose **Show for → Expense, Income or Both**. The transaction picker shows categories for the selected type. Finora uses past transactions and category names to suggest a type for existing and imported categories. Other is shared by default. Saving a choice overrides the suggestion without changing historical entries.
+Use **Manage budgets** to find a budget outside the selected month. Deleting a repeating budget removes all its cycles. Your transactions stay in **Activity**.
 
-Each category has a unique icon. The editor offers unused icons and keeps the current one available when editing. Finora repairs duplicate icons automatically and provides numbered badges if all 36 emoji are in use.
+### Choose and customize categories
+
+When logging a transaction, tap **Category** to browse or search by name. Tap either the circular icon or its label to select a category. An outline marks the current choice when you reopen the picker.
+
+In **Accounts → Categories**, tap **Add category** or an existing category. Set **Show for** to **Expense**, **Income** or **Both**. Finora uses past transactions and category names to suggest a type for existing and imported categories. Other is shared by default. Saving a choice overrides the suggestion without changing historical entries.
+
+Under **Available icons**, tap an emoji and check the selection outline before tapping **Save**. Each category has a unique icon. The editor offers unused icons plus the category’s current one. Finora repairs duplicate icons automatically and provides numbered badges if all 38 emoji are in use.
 
 On upgrade, Finora combines these pairs when both categories exist. Transactions and budget filters move to the retained category, so a filter that previously matched only one side now covers both.
 
@@ -104,6 +136,8 @@ On upgrade, Finora combines these pairs when both categories exist. Transactions
 
 Use **Settings → Save backup** to export a plain-text JSON file. Keep it private. **Restore backup** checks the file and asks before replacing the current ledger. Backups include cards, archive status, categories, transactions and budgets. Finora reads backup versions 1–7 and applies the category cleanup to versions 1–4.
 
+Transaction and budget dates must fall between 1900 and 2100, inclusive. If a backup contains a date outside that range, Finora rejects the restore and leaves your current ledger intact.
+
 ## Customize Finora
 
 Open the settings gear to follow your phone’s theme or select Light or Dark. You can mask amounts while browsing, choose which Home sections appear, change the recent transaction count and set defaults for new entries. The number and date preferences control how records are displayed. Settings are saved locally on the device and financial backups contain the ledger only.
@@ -114,9 +148,13 @@ In Cashew, open **More → Settings & Customization → Import & Export Data →
 
 The importer accepts INR records with Cashew's English headers and default or subscription types. It matches accounts and categories by name, maps the former category names above to their replacements when there is no exact match, and creates missing accounts as standard accounts with a zero opening balance. To import purchases onto a card, first add an active card with the matching name. Income cannot be imported into a card. Restore archived cards before importing new activity for them.
 
-Balance corrections affect balances only. Pending payments appear in Activity and count toward totals once you clear **Pending payment** in the editor.
+The CSV imports transaction history. Set up budgets separately in Finora. Subscription entries retain their payment status, but Finora does not generate future payments. An invalid row, unsupported currency or transaction date outside 1900–2100 stops the entire import. Correct the file and try again.
 
-The CSV imports transaction history. Budgets need separate setup in Finora. Subscription entries retain their payment status, but Finora does not automatically generate future payments. Reimporting an identical file skips existing rows. Since the CSV lacks stable transaction IDs, edits in Cashew to identifying fields such as date, amount or title can appear as new transactions.
+### Reimporting a CSV
+
+- **Duplicates** — Finora keeps repeated purchases from the original file and skips them on reimport, even if the rows change order. Cashew CSVs lack stable transaction IDs, so changing a date, amount or title in Cashew can make a transaction appear new.
+- **Newly paid** — A later export can mark a matching pending payment as paid while keeping your local title and note. An older export won’t reopen a paid transaction.
+- **Conflicts** — If a newly paid row disagrees with the amount, account, date or transaction type you saved in Finora, the payment stays pending. The preview lists up to six conflicting CSV record numbers. You can still import the other valid rows. Review the payment in **Activity** and clear **Pending payment** only after verifying it was paid.
 
 ## Code layout
 
@@ -124,7 +162,7 @@ Finora has one Gradle module, `app`. Kotlin sources live in `app/src/main/java/d
 
 - `MainActivity.kt` handles navigation. `Screens.kt`, `Reports.kt` and `SpendingChart.kt` render the dashboard and reports. `ManageCards.kt` and `Manage.kt` handle card and account management.
 - `EntryEditor.kt` and `BudgetEditor.kt` handle editing. `TransactionAmount.kt` renders the keypad and `AmountCalculation.kt` evaluates expressions.
-- `Ledger.kt` calculates balances and spending. `Budget.kt` defines budget periods and filters. `CategorySymbols.kt` handles icons and category merges. Amounts use integer paise and dates use local calendar days.
+- `Ledger.kt` calculates balances and spending. `Budget.kt` defines budget periods and filters. `CalendarRange.kt` sets calendar limits and default dates. `CategorySymbols.kt` handles icons and category merges. Amounts use integer paise and dates use local calendar days.
 - `TrackerModel.kt` handles screen state and file operations. `Storage.kt` applies ledger changes and Room migrations. `LedgerBackup.kt` reads backups and `CashewCsv.kt` handles CSV imports.
 - Local tests are in `app/src/test/java/dev/sprig/`. Room schemas are in `app/schemas/dev.sprig.SprigDatabase/`.
 

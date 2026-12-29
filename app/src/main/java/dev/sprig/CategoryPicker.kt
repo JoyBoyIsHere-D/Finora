@@ -12,10 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -71,7 +71,7 @@ fun CategoryPicker(
                 }
                 if (results.isNotEmpty()) {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(84.dp),
+                        columns = GridCells.Adaptive(84.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
                         modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -91,9 +91,7 @@ fun CategoryPicker(
                                     color = if (isSelected) colors.primary else colors.onSurface,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     style = MaterialTheme.typography.labelLarge,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }

@@ -25,6 +25,20 @@ class LedgerTest {
         listOf(legacyBudget(OVERALL, 500000, null), legacyBudget("food", 10000, "Food"))
     )
 
+    @Test fun spendingSharesDistributeTheRemainderInDisplayOrder() {
+        assertEquals(listOf(34, 33, 33), spendingPercentages(listOf(1L, 1L, 1L)))
+        assertEquals(listOf(50, 33, 17), spendingPercentages(listOf(3L, 2L, 1L)))
+        assertEquals(listOf(100), spendingPercentages(listOf(125L)))
+        assertEquals(listOf(0, 0), spendingPercentages(listOf(0L, 0L)))
+        assertTrue(spendingPercentages(emptyList()).isEmpty())
+    }
+
+    @Test fun largeAndTinySharesStayExactWithoutOverflow() {
+        val shares = spendingPercentages(listOf(Long.MAX_VALUE / 2, Long.MAX_VALUE / 2, 1L))
+        assertEquals(listOf(50, 50, 0), shares)
+        assertEquals(100, spendingPercentages(List(153) { 1L }).sum())
+    }
+
     @Test fun amountsUseExactPaise() {
         assertEquals(12550L, parseAmount("125.50"))
         assertEquals(1L, parseAmount(".01"))
@@ -122,6 +136,23 @@ class LedgerTest {
         assertNull(updated.spendingChart(month.plusMonths(1), today))
     }
 
+    @Test fun backupsRejectInaccessibleDatesBeforeRestore() {
+        fun backup(date: LocalDate) = Json.encodeToString(
+            ledger.copy(entries = listOf(expense.copy(day = date.toEpochDay())))
+        )
+        val first = FIRST_MONTH.atDay(1)
+        val last = LAST_MONTH.atEndOfMonth()
+        for (date in listOf(first, last)) {
+            assertEquals(date, decodeLedgerBackup(backup(date)).entries.single().date)
+        }
+        for (date in listOf(first.minusDays(1), last.plusDays(1))) {
+            assertThrows(TransactionDateIssue::class.java) { decodeLedgerBackup(backup(date)) }
+            val existing = ledger.copy(entries = listOf(expense.copy(day = date.toEpochDay())))
+            assertThrows(TransactionDateIssue::class.java) { existing.validate() }
+            existing.validate(allowLegacyEntryDates = true)
+        }
+    }
+
     @Test fun backupRoundTripsIncludingTransferAndOpeningBalances() {
         ledger.validate()
         val json = Json.encodeToString(ledger)
@@ -164,6 +195,42 @@ class LedgerTest {
         assertEquals("", filter.category)
         assertEquals("Lunch", filter.query)
         assertEquals(Kind.EXPENSE, filter.kind)
+    }
+
+    @Test fun spendingLinksShowOnlyEntriesBehindTheCategoryTotal() {
+        val entries = listOf(
+            expense, expense.copy(id = "pending", pending = true),
+            expense.copy(id = "adjustment", type = EntryType.BALANCE_CORRECTION),
+            income.copy(category = "food"), expense.copy(id = "elsewhere", category = "pay"), transfer
+        )
+        val filter = HistoryFilter()
+        filter.reset(selectedCategory = "food")
+        val results = entries.filter { filter.matches(it, ledger) }
+        assertEquals(listOf(expense), results)
+        assertEquals(Summary(entries).spending["food"], Summary(results).spent)
+        assertTrue(filter.active)
+        filter.selectKind(Kind.EXPENSE)
+        assertEquals(3, entries.count { filter.matches(it, ledger) })
+        filter.selectKind(Kind.INCOME)
+        assertEquals(listOf(income.id), entries.filter { filter.matches(it, ledger) }.map { it.id })
+        filter.reset()
+        assertFalse(filter.active)
+        assertTrue(entries.all { filter.matches(it, ledger) })
+    }
+
+    @Test fun correctionsRemainSearchableWhenTheCategoryIsRenamed() {
+        val filter = HistoryFilter().apply { query = "balance correction" }
+        assertFalse(filter.matches(expense, ledger))
+        assertTrue(filter.matches(expense.copy(type = EntryType.BALANCE_CORRECTION), ledger))
+    }
+
+    @Test fun monthRolloverFollowsTodayOnlyFromTheOldCurrentMonth() {
+        val december = YearMonth.of(2026, 12).pageIndex()
+        val january = YearMonth.of(2027, 1).pageIndex()
+        assertEquals(january, pageAfterMonthChange(december, december, january))
+        assertEquals(december - 1, pageAfterMonthChange(december - 1, december, january))
+        assertEquals(january + 1, pageAfterMonthChange(january + 1, december, january))
+        assertEquals(january + 3, pageAfterMonthChange(december, december, january + 3))
     }
 
     @Test fun cashFlowRulesAgreeAcrossSummaryChartBudgetsAndBalances() {

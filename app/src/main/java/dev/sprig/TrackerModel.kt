@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+enum class EditStatus { IDLE, SAVING, SAVED, FAILED }
+
 class TrackerModel(application: Application) : AndroidViewModel(application) {
     private val appName = application.getString(R.string.app_name)
     private val store = LedgerStore(SprigDatabase.get(application))
@@ -39,6 +41,8 @@ class TrackerModel(application: Application) : AndroidViewModel(application) {
     val data = _data.asStateFlow()
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
+    private val _editStatus = MutableStateFlow(EditStatus.IDLE)
+    val editStatus = _editStatus.asStateFlow()
     private val _restorePreview = MutableStateFlow<Ledger?>(null)
     val restorePreview = _restorePreview.asStateFlow()
     private val _cashewPreview = MutableStateFlow<CashewImport?>(null)
@@ -54,24 +58,34 @@ class TrackerModel(application: Application) : AndroidViewModel(application) {
         if (merge) settings.edit().putBoolean("mergedCategoryAliases", true).apply()
     }
 
-    private fun runTask(error: String, task: suspend () -> Unit) {
+    private fun runTask(error: String, editing: Boolean = false, task: suspend () -> Unit) {
         if (_busy.value) return
         _busy.value = true
+        if (editing) _editStatus.value = EditStatus.SAVING
         viewModelScope.launch {
             try {
                 task()
+                if (editing) _editStatus.value = EditStatus.SAVED
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 android.util.Log.e(appName, "$error (${failure.javaClass.simpleName})")
-                notices.send(if (failure is CsvIssue) failure.message ?: error else error)
+                when {
+                    editing -> _editStatus.value = EditStatus.FAILED
+                    failure is CsvIssue || failure is TransactionDateIssue -> notices.send(failure.message ?: error)
+                    else -> notices.send(error)
+                }
             } finally {
                 _busy.value = false
             }
         }
     }
 
-    fun edit(change: LedgerChange) = runTask("Couldn’t save changes.") {
+    fun acknowledgeEdit() {
+        _editStatus.value = EditStatus.IDLE
+    }
+
+    fun edit(change: LedgerChange) = runTask("Couldn’t save changes.", editing = true) {
         _data.value = store.edit(change)
     }
 

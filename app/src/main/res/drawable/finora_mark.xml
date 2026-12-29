@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Folded leg of the rupee. -->
+    <path
+        android:fillColor="#65E1BB"
+        android:pathData="M5,25 H16 L36.5,44.5 Q38,46 35.9,46 H27.5 Q25.7,46 24.4,44.7 L5.2,26.6 Q4.4,25.8 5,25 Z" />
+    <path
+        android:fillColor="#23B999"
+        android:pathData="M5,25 H16 L24.4,33.0 L16.3,37.1 L5.2,26.6 Q4.4,25.8 5,25 Z" />
+    <!-- The two bars share a slanted cut and flow into the bowl. -->
+    <path
+        android:fillColor="#D2F88A"
+        android:pathData="M10,2 H43.5 Q45,2 44.2,3.4 L41.4,8.1 Q40.8,9.2 39.5,9.2 H31.2 Q32.8,11.1 33.4,13.6 H41.8 Q43.3,13.6 42.5,15 L39.7,19.7 Q39.1,20.8 37.8,20.8 H33.1 C31.3,27.9 24.9,32 15.8,32 H11 L5.2,26.6 Q4.3,25.7 5.2,24.8 Q5.6,24.4 6.5,24.4 H15.9 Q21.6,24.4 24.1,20.8 H4.4 Q2.9,20.8 3.7,19.4 L6.5,14.7 Q7.1,13.6 8.4,13.6 H24.4 Q22.6,9.2 15.7,9.2 H6 Q4.5,9.2 5.3,7.8 L8.1,3.1 Q8.7,2 10,2 Z" />
+</vector>

@@ -12,11 +12,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
@@ -48,10 +47,21 @@ fun Confirm(title: String, message: String, action: String, cancel: () -> Unit, 
     AlertDialog(
         onDismissRequest = cancel,
         title = { Text(title) },
-        text = { Text(message) },
+        text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
         dismissButton = { TextButton(cancel) { Text("Cancel") } },
         confirmButton = { TextButton(confirm) { Text(action, color = Coral) } }
     )
+}
+
+@Composable
+internal fun PickerRow(content: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 280.dp * LocalDensity.current.fontScale) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { content(Modifier.fillMaxWidth()) }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { content(Modifier.weight(1f)) }
+        }
+    }
 }
 
 @Composable
@@ -107,7 +117,7 @@ internal fun PickerButton(
         }
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 12.sp, color = Muted)
-            Text(value, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 15.sp)
         }
         Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
     }
@@ -175,20 +185,26 @@ fun AmountField(
     )
 }
 
+internal class Deletion(val subject: String, val message: String, val confirm: () -> Unit)
+
 @Composable
-fun Actions(
+internal fun Actions(
     enabled: Boolean,
     onSave: () -> Unit,
-    onDelete: (() -> Unit)? = null,
+    deletion: Deletion? = null,
     saveLabel: String = "Save"
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (onDelete != null) {
+        if (deletion != null) {
             var confirm by remember { mutableStateOf(false) }
-            IconButton(onClick = { confirm = true }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Coral) }
-            if (confirm) Confirm("Delete this item?", "This action is permanent.", "Delete", { confirm = false }, onDelete)
+            val action = "Delete ${deletion.subject}"
+            IconButton(onClick = { confirm = true }) { Icon(Icons.Rounded.DeleteOutline, action, tint = Coral) }
+            if (confirm) Confirm("$action?", deletion.message, "Delete", { confirm = false }) {
+                confirm = false
+                deletion.confirm()
+            }
         }
-        Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f).height(50.dp)) {
+        Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 50.dp)) {
             Text(saveLabel, fontSize = 16.sp)
         }
     }
@@ -201,7 +217,7 @@ fun CashewPreview(batch: CashewImport, busy: Boolean, cancel: () -> Unit, confir
         onDismissRequest = { if (!busy) cancel() },
         title = { Text("Import from Cashew") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("New transactions   ${entries.size - batch.settled}")
                 Text("New accounts   ${batch.accounts.size}")
                 Text("New categories   ${batch.categories.size}")
@@ -210,7 +226,20 @@ fun CashewPreview(batch: CashewImport, busy: Boolean, cancel: () -> Unit, confir
                 if (entries.any { it.pending }) Text("Pending   ${entries.count { it.pending }}")
                 val corrections = entries.count { it.type == EntryType.BALANCE_CORRECTION }
                 if (corrections > 0) Text("Balance corrections   $corrections")
-                if (entries.isEmpty()) Text("Everything in this file is already in ${stringResource(R.string.app_name)}.")
+                if (batch.conflictingRecords.isNotEmpty()) {
+                    val conflicts = batch.conflictingRecords
+                    val skipped = if (conflicts.size == 1) {
+                        "Skipped CSV record ${conflicts.single()} because it differs from a pending payment."
+                    } else {
+                        "Skipped ${conflicts.size} conflicting payments (CSV records ${conflicts.joinToString(limit = 6)})."
+                    }
+                    Text(
+                        "$skipped Review pending payments in Activity before marking them paid.",
+                        color = Coral
+                    )
+                } else if (entries.isEmpty()) {
+                    Text("Everything in this file is already in ${stringResource(R.string.app_name)}.")
+                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
