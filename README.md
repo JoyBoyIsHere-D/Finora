@@ -102,13 +102,23 @@ Open the card’s **⋮** menu to edit it, view its transactions or remove it. R
 
 ## Track investments
 
-In **Accounts → Investments**, choose **Mutual funds**, **Stocks** or **ETFs**. Each balance tracks the original cost of what you still hold. Check your broker for current market values. Finora stays offline.
+Open **Accounts → Manage investments → Add**. Give each holding a unique name and choose Mutual funds, Stocks or ETFs. Accounts shows your total invested and a subtotal for each category you use. Tap a holding to record a transfer. Use its menu to edit the name, category or opening balance, or to view activity.
+
+Existing balances from version 8 appear as individual holdings with their original names. Rename them to suit your portfolio. Balances track the original cost of what you still hold. Check your broker for current market values.
 
 - **Opening balance** records investments you already held when you started tracking. It leaves cash and bank balances unchanged.
 - **Invest** moves the amount from a cash or bank account into the selected investment. Use the note to identify a particular holding.
-- **Withdraw** records the original cost of the portion sold and the amount you received. Tap **All** to fill in the entire invested cost for that type. For example, selling ₹5,000 of invested capital for ₹6,000 reduces investments by ₹5,000, credits ₹6,000 to your account and shows a ₹1,000 gain in Activity.
+- **Withdraw** records the original cost of the portion sold and the amount you received. Tap **All** to fill in the entire invested cost for that holding. For example, selling ₹5,000 of invested capital for ₹6,000 reduces investments by ₹5,000, credits ₹6,000 to your account and shows a ₹1,000 gain in Activity.
 
 These transfers stay out of income, spending and budgets. **View activity** opens the selected month for that investment. Tap a transfer to edit or delete it. If changing an earlier deposit would leave a negative investment balance, adjust the affected withdrawals first.
+
+## Recurring transactions
+
+Choose **Repeat** on a new expense, income, transfer or investment. Select daily, weekly, every two weeks, monthly, quarterly or yearly and optionally set the last date. Monthly schedules use the last day of short months and return to the original day when possible.
+
+- **Review** from the repeat icon on Home or **Activity → Recurring**. Finora creates pending entries when a date arrives or the next time you open it. Backdated starts also create pending entries for missed dates.
+- **Confirm** an occurrence to update balances and applicable reports, or **Skip** just that occurrence. Even the first entry stays pending until you confirm. Finora never sends money.
+- **Edit schedule** changes future occurrences. **Stop repeating** keeps posted and pending activity. Resolve pending entries and stop attached schedules before removing an account, card or investment.
 
 ## Budgets and categories
 
@@ -144,7 +154,7 @@ On upgrade, Finora combines these pairs when both categories exist. Transactions
 
 ## Back up and restore
 
-Use **Settings → Save backup** to export a plain-text JSON file. Keep it private. **Restore backup** checks the file and asks before replacing the current ledger. Backups include investments, cards, archive status, categories, transactions and budgets. Finora reads backup versions 1–8 and applies the category cleanup to versions 1–4.
+Use **Settings → Save backup** to export a plain-text JSON file. Keep it private. **Restore backup** checks the file and asks before replacing the current ledger. Backups include recurring schedules, investments, cards, archive status, categories, transactions and budgets. Finora reads backup versions 1–9 and applies the category cleanup to versions 1–4.
 
 Transaction and budget dates must fall between 1900 and 2100, inclusive. If a backup contains a date outside that range, Finora rejects the restore and leaves your current ledger intact.
 

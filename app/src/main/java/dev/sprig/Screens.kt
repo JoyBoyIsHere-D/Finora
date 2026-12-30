@@ -120,6 +120,7 @@ fun LazyListScope.accounts(
     balances: Map<String, Long>,
     today: LocalDate,
     manageCards: () -> Unit,
+    manageInvestments: () -> Unit,
     manageCategories: () -> Unit,
     open: (Editor, String?) -> Unit
 ) {
@@ -170,7 +171,7 @@ fun LazyListScope.accounts(
         }
     }
     item {
-        InvestmentPanel(data, balances) { open(Editor.INVESTMENT, it.name) }
+        InvestmentPanel(data, balances, manageInvestments)
     }
     item {
         Panel {

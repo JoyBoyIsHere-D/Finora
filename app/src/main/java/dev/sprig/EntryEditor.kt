@@ -19,11 +19,17 @@ fun EntryEditor(
     defaultDate: LocalDate,
     dismiss: () -> Unit,
     save: SaveChange,
-    paymentCard: String? = null
+    paymentCard: String? = null,
+    schedule: RecurringSchedule? = null,
+    startRepeating: Boolean = false
 ) {
     val archived = entry?.let(data::archivedAccountFor)
     if (archived != null) {
-        val location = if (archived.isCard) "Manage cards" else "Settings → Archived accounts"
+        val location = when {
+            archived.isCard -> "Manage cards"
+            archived.isInvestment -> "Manage investments"
+            else -> "Settings → Archived accounts"
+        }
         AlertDialog(
             onDismissRequest = dismiss,
             title = { Text(if (archived.isCard) "Archived card" else "Archived account") },
@@ -35,7 +41,7 @@ fun EntryEditor(
     if (entry != null) {
         val investment = data.investmentFor(entry)
         if (investment != null) {
-            InvestmentEditor(data, investment.accountType, entry, defaultDate, dismiss, save)
+            InvestmentEditor(data, investment, entry, defaultDate, dismiss, save, schedule = schedule)
             return
         }
     }
@@ -48,7 +54,11 @@ fun EntryEditor(
     var amount by rememberSaveable { mutableStateOf(initialAmount?.let(::editableAmount).orEmpty()) }
     var note by rememberSaveable { mutableStateOf(entry?.note.orEmpty()) }
     var title by rememberSaveable { mutableStateOf(entry?.title.orEmpty()) }
-    var pending by rememberSaveable { mutableStateOf(entry?.pending == true) }
+    val recurring = entry?.type == EntryType.RECURRING
+    val reviewing = recurring && entry?.pending == true && schedule == null
+    var repeatOptions by rememberRepeatOptions(schedule, startRepeating)
+    val scheduling = repeatOptions.frequency != null
+    var pending by rememberSaveable { mutableStateOf(entry?.pending == true && !recurring) }
     var day by rememberSaveable {
         mutableLongStateOf(entry?.day ?: defaultDate.toEpochDay())
     }
@@ -86,7 +96,7 @@ fun EntryEditor(
         CardPayment(balances.getValue(it.id), sourceBalance ?: return@let null, value ?: 0L)
     }
     var confirmSurplus by rememberSaveable { mutableStateOf(false) }
-    val ready = sourceBalance != null && value != null && value > 0 && when {
+    val ready = repeatOptions.valid(day, schedule != null) && sourceBalance != null && value != null && value > 0 && when {
         paymentCard != null -> receiver == paymentCard && payment?.canSettle == true
         transfer -> receiver != null
         else -> originalCategory != null || categories.any { it.id == category }
@@ -99,12 +109,19 @@ fun EntryEditor(
             category = if (transfer) null else category, note = note.trim(), day = day,
             created = entry?.created ?: System.currentTimeMillis(),
             title = title.trim(), pending = pending,
-            type = if (transfer) EntryType.REGULAR else entry?.type ?: EntryType.REGULAR
+            type = when {
+                recurring -> EntryType.RECURRING
+                transfer -> EntryType.REGULAR
+                else -> entry?.type ?: EntryType.REGULAR
+            }
         )
-        save(LedgerChange.SaveEntry(updated))
+        save(repeatOptions.change(updated, schedule))
     }
 
     val heading = when {
+        schedule != null -> "Edit schedule"
+        reviewing -> "Review transaction"
+        startRepeating && scheduling -> "Add schedule"
         paymentCard != null -> "Settle bill"
         entry == null -> "Add transaction"
         else -> "Edit transaction"
@@ -146,10 +163,10 @@ fun EntryEditor(
                     Text("${receivingCard.name} · Outstanding ${displayMoney(payment.outstanding)}", color = Muted)
                 }
                 Text("Account balance  ${displayMoney(payment.sourceBalance)}", color = Muted)
-                if (!pending && value != null && payment.insufficientFunds) {
+                if (!pending && !scheduling && value != null && payment.insufficientFunds) {
                     Text("This payment will leave the account below zero.", color = Coral)
                 }
-                if (!pending && payment.needsConfirmation) {
+                if (!pending && !scheduling && payment.needsConfirmation) {
                     Text("Payment exceeds outstanding balance.", color = Coral)
                 }
             }
@@ -171,7 +188,7 @@ fun EntryEditor(
                 val available = data.accountsById.getValue(card).availableCredit(balances.getValue(card))
                 if (available < 0) Text("Over limit by ${displayMoney(-available)}", color = Coral)
                 else Text("Available credit  ${displayMoney(available)}", color = Muted)
-                if (!pending && value != null && value > available) {
+                if (!pending && !scheduling && value != null && value > available) {
                     Text("This purchase exceeds the credit limit.", color = Coral)
                 }
             } else {
@@ -191,7 +208,7 @@ fun EntryEditor(
             value = note, onValueChange = { note = it }, label = { Text("Note (optional)") },
             modifier = Modifier.fillMaxWidth(), maxLines = 4
         )
-        if (entry?.pending == true || entry?.type == EntryType.SUBSCRIPTION) {
+        if (!recurring && (entry?.pending == true || entry?.type == EntryType.SUBSCRIPTION)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = pending, onCheckedChange = { pending = it })
                 Text("Pending payment")
@@ -200,23 +217,38 @@ fun EntryEditor(
         if (!transfer && entry?.type == EntryType.BALANCE_CORRECTION) {
             Text("This correction only changes the account balance.", color = Muted)
         }
-        DateButton(LocalDate.ofEpochDay(day)) { day = it.toEpochDay() }
+        if (paymentCard == null && (entry == null || schedule != null)) {
+            RepeatFields(
+                day, { day = it.toEpochDay() }, repeatOptions, editing = schedule != null,
+                required = schedule != null || startRepeating
+            ) { repeatOptions = it }
+        } else {
+            DateButton(LocalDate.ofEpochDay(day)) { day = it.toEpochDay() }
+            if (recurring) Text("Changes affect only this occurrence.", color = Muted)
+        }
         Actions(
             enabled = ready,
             onSave = {
-                if (!pending && payment?.needsConfirmation == true) confirmSurplus = true
+                if (!pending && !scheduling && payment?.needsConfirmation == true) confirmSurplus = true
                 else saveEntry()
             },
-            deletion = entry?.let { saved ->
+            deletion = entry?.takeIf { !scheduling }?.let { saved ->
                 val name = saved.title.ifBlank { data.categoriesById[saved.category]?.name ?: saved.kind.label }
                 val from = data.accountsById.getValue(saved.account).name
                 val route = saved.destination?.let { "$from → ${data.accountsById.getValue(it).name}" } ?: from
                 val date = preferences.dateStyle.format(saved.date)
-                Deletion("transaction", "$name · ${displayMoney(saved.amount)}\n$route\n$date\n\nThis cannot be undone.") {
+                val effect = if (reviewing) "Other occurrences will stay unchanged." else "This cannot be undone."
+                Deletion("transaction", "$name · ${displayMoney(saved.amount)}\n$route\n$date\n\n$effect") {
                     save(LedgerChange.DeleteEntry(saved.id))
                 }
             },
-            saveLabel = if (paymentCard == null) "Save" else "Record payment"
+            skipOccurrence = reviewing,
+            saveLabel = when {
+                paymentCard != null -> "Record payment"
+                reviewing -> "Confirm transaction"
+                scheduling -> "Save schedule"
+                else -> "Save"
+            }
         )
         if (confirmSurplus && ready && paymentCard == null && payment?.needsConfirmation == true) {
             Confirm(

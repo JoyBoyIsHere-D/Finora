@@ -129,10 +129,15 @@ fun DateButton(
     date: LocalDate?,
     label: String? = null,
     initialDate: LocalDate = requireNotNull(date),
+    compact: Boolean = false,
     change: (LocalDate) -> Unit
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val formatted = date?.let { LocalPreferences.current.dateStyle.format(it) }
+    val style = LocalPreferences.current.dateStyle
+    val formatted = date?.let {
+        if (compact && style == DateStyle.WRITTEN) "${style.format(it, short = true)} ${it.year}"
+        else style.format(it)
+    }
     if (label != null) {
         PickerButton(label = label, value = formatted ?: "No end date", enabled = true) { open = true }
     } else {
@@ -204,14 +209,19 @@ internal fun Actions(
     enabled: Boolean,
     onSave: () -> Unit,
     deletion: Deletion? = null,
+    skipOccurrence: Boolean = false,
     saveLabel: String = "Save"
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (deletion != null) {
             var confirm by remember { mutableStateOf(false) }
-            val action = "Delete ${deletion.subject}"
-            IconButton(onClick = { confirm = true }) { Icon(Icons.Rounded.DeleteOutline, action, tint = Coral) }
-            if (confirm) Confirm("$action?", deletion.message, "Delete", { confirm = false }) {
+            val action = if (skipOccurrence) "Skip this occurrence" else "Delete ${deletion.subject}"
+            if (skipOccurrence) {
+                TextButton(onClick = { confirm = true }) { Text("Skip") }
+            } else {
+                IconButton(onClick = { confirm = true }) { Icon(Icons.Rounded.DeleteOutline, action, tint = Coral) }
+            }
+            if (confirm) Confirm("$action?", deletion.message, if (skipOccurrence) "Skip" else "Delete", { confirm = false }) {
                 confirm = false
                 deletion.confirm()
             }

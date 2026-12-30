@@ -40,11 +40,12 @@ fun EntryRow(entry: Entry, data: Ledger, edit: (String) -> Unit, showDate: Boole
     val title = label.ifBlank { description }
     val details = listOfNotNull(
         "Pending".takeIf { entry.pending },
+        "Recurring".takeIf { entry.type == EntryType.RECURRING },
         "Subscription".takeIf { entry.type == EntryType.SUBSCRIPTION },
         LocalPreferences.current.dateStyle.format(entry.date, short = true).takeIf { showDate },
         description.takeIf { label.isNotBlank() && !(correction && it.equals(CORRECTION_LABEL, true)) },
         route,
-        entry.realizedReturn?.let { investmentResult(it) }
+        entry.realizedReturn?.takeUnless { entry.pending }?.let { investmentResult(it) }
     ).joinToString(" · ")
     DetailRow(
         category?.badge() ?: Badge(Icons.Rounded.SwapHoriz, Muted),
@@ -131,6 +132,8 @@ class HistoryFilter {
         fun String?.matchesTerm() = this?.contains(term, ignoreCase = true) == true
         return term.isEmpty() || entry.note.matchesTerm() || entry.title.matchesTerm() ||
             (entry.type == EntryType.BALANCE_CORRECTION && CORRECTION_LABEL.matchesTerm()) ||
+            (entry.type == EntryType.RECURRING && "Recurring".matchesTerm()) ||
+            (entry.pending && "Pending".matchesTerm()) ||
             entry.investmentAction(data).matchesTerm() || entry.kind.label.matchesTerm() ||
             data.categoriesById[entry.category]?.name.matchesTerm() ||
             data.accountsById[entry.account]?.name.matchesTerm() ||

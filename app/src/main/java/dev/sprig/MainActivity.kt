@@ -20,6 +20,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -90,10 +91,12 @@ private enum class Tab(val title: String, val icon: ImageVector) {
 }
 
 private enum class ActivityOrigin(val tab: Tab) {
-    HOME(Tab.HOME), BUDGETS(Tab.BUDGETS), ACCOUNTS(Tab.ACCOUNTS), CARDS(Tab.ACCOUNTS)
+    HOME(Tab.HOME), BUDGETS(Tab.BUDGETS), ACCOUNTS(Tab.ACCOUNTS), CARDS(Tab.ACCOUNTS), INVESTMENTS(Tab.ACCOUNTS)
 }
 
-enum class Editor { ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CARD, PAY_CARD, INVESTMENT, CATEGORY, SETTINGS }
+enum class Editor {
+    ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CARD, PAY_CARD, INVESTMENT, INVESTMENT_TRANSFER, SCHEDULE, CATEGORY, SETTINGS
+}
 
 @Composable
 private fun Finora(model: TrackerModel) {
@@ -126,12 +129,20 @@ private fun Finora(model: TrackerModel) {
         delay((midnight.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1))
         today = LocalDate.now()
     }
+    LaunchedEffect(today, ledger?.schedules) {
+        if (ledger?.schedules?.any { it.nextDate <= today } == true) {
+            model.busy.first { !it }
+            model.collectDue(today)
+        }
+    }
     val currentMonth = YearMonth.from(today)
     val pager = rememberPagerState(initialPage = currentMonth.pageIndex()) { LAST_MONTH.pageIndex() + 1 }
     var lastCurrentPage by rememberSaveable { mutableIntStateOf(currentMonth.pageIndex()) }
     val scope = rememberCoroutineScope()
     val screenState = rememberSaveableStateHolder()
     var managingCards by rememberSaveable { mutableStateOf(false) }
+    var managingInvestments by rememberSaveable { mutableStateOf(false) }
+    var managingRecurring by rememberSaveable { mutableStateOf(false) }
     var managingCategories by rememberSaveable { mutableStateOf(false) }
     var editor by rememberSaveable { mutableStateOf<Editor?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -155,11 +166,14 @@ private fun Finora(model: TrackerModel) {
             return
         }
         managingCards = origin == ActivityOrigin.CARDS
+        managingInvestments = origin == ActivityOrigin.INVESTMENTS
         tab = origin?.tab ?: Tab.HOME
         origin = null
     }
-    BackHandler(tab != Tab.HOME && editor == null) {
+    BackHandler((tab != Tab.HOME || managingRecurring) && editor == null) {
         when {
+            managingRecurring -> managingRecurring = false
+            managingInvestments -> managingInvestments = false
             managingCards -> managingCards = false
             managingCategories -> managingCategories = false
             tab == Tab.HISTORY -> leaveActivity()
@@ -195,7 +209,13 @@ private fun Finora(model: TrackerModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            if (managingCards) ManagementHeader("Manage cards", "Add card", { managingCards = false }) {
+            if (managingRecurring) ManagementHeader("Recurring", "Add", { managingRecurring = false }) {
+                open(Editor.SCHEDULE)
+            }
+            else if (managingInvestments) ManagementHeader("Manage investments", "Add", { managingInvestments = false }) {
+                open(Editor.INVESTMENT)
+            }
+            else if (managingCards) ManagementHeader("Manage cards", "Add card", { managingCards = false }) {
                 open(Editor.CARD)
             }
             else if (managingCategories) ManagementHeader(
@@ -223,6 +243,20 @@ private fun Finora(model: TrackerModel) {
                     if (tab == Tab.HOME) appName else tab.title,
                     Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.Bold
                 )
+                if (tab == Tab.HOME || (tab == Tab.HISTORY && archiveReturnTab == null)) {
+                    val count = ledger?.pendingRecurring?.size ?: 0
+                    if (tab == Tab.HISTORY && origin == null && LocalDensity.current.fontScale <= 1.2f) {
+                        TextButton(onClick = { managingRecurring = true }, enabled = ledger != null && !busy) {
+                            Text(if (count == 0) "Recurring" else "Recurring ($count)")
+                        }
+                    } else {
+                        IconButton(onClick = { managingRecurring = true }, enabled = ledger != null && !busy) {
+                            BadgedBox(badge = { if (count > 0) Badge { Text(count.toString()) } }) {
+                                Icon(Icons.Rounded.Repeat, "Recurring transactions, $count pending", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
                 if (archiveReturnTab == null) {
                     IconButton(onClick = { open(Editor.SETTINGS) }) {
                         Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.primary)
@@ -231,7 +265,7 @@ private fun Finora(model: TrackerModel) {
             }
         },
         bottomBar = {
-            if (!settingsOpen && !managingCards && !managingCategories) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+            if (!settingsOpen && !managingCards && !managingCategories && !managingInvestments && !managingRecurring) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 Tab.entries.forEach { page ->
                     if (page == Tab.BUDGETS) {
                         FilledIconButton(
@@ -284,12 +318,23 @@ private fun Finora(model: TrackerModel) {
         val content = Modifier.fillMaxSize().padding(padding)
         fun showAccountHistory(id: String) {
             linkedFilter.reset(selectedAccount = id)
-            origin = if (managingCards) ActivityOrigin.CARDS else ActivityOrigin.ACCOUNTS
+            origin = when {
+                managingCards -> ActivityOrigin.CARDS
+                managingInvestments -> ActivityOrigin.INVESTMENTS
+                else -> ActivityOrigin.ACCOUNTS
+            }
+            managingInvestments = false
             managingCards = false
             tab = Tab.HISTORY
             close()
         }
-        if (managingCards) {
+        if (managingRecurring) {
+            RecurringScreen(data, content, ::open, model::edit)
+        } else if (managingInvestments) {
+            screenState.SaveableStateProvider("investments") {
+                ManageInvestmentsScreen(data, balances, content, ::open, ::showAccountHistory, model::edit)
+            }
+        } else if (managingCards) {
             screenState.SaveableStateProvider("cards") {
                 ManageCardsScreen(data, balances, today, content, ::open, ::showAccountHistory, model::edit)
             }
@@ -297,7 +342,10 @@ private fun Finora(model: TrackerModel) {
             ManageCategoriesScreen(data, content) { open(Editor.CATEGORY, it) }
         } else if (!settingsOpen && tab == Tab.ACCOUNTS) {
             LazyColumn(content, contentPadding = contentPadding, verticalArrangement = spacing) {
-                accounts(data, balances, today, { managingCards = true }, { managingCategories = true }, ::open)
+                accounts(
+                    data, balances, today, { managingCards = true }, { managingInvestments = true },
+                    { managingCategories = true }, ::open
+                )
             }
         } else if (!settingsOpen) {
             HorizontalPager(pager, modifier = content, pageSpacing = 8.dp) { page ->
@@ -340,9 +388,14 @@ private fun Finora(model: TrackerModel) {
         val save: SaveChange = model::edit
         val selectedMonth = if (tab == Tab.ACCOUNTS) currentMonth else FIRST_MONTH.plusMonths(pager.currentPage.toLong())
         when (editor) {
-            Editor.INVESTMENT -> InvestmentEditor(
-                data, AccountType.valueOf(requireNotNull(editingId)), null, today, ::close, save, ::showAccountHistory
-            )
+            Editor.INVESTMENT -> InvestmentDetails(data, data.accountsById[editingId], ::close, save)
+            Editor.INVESTMENT_TRANSFER -> data.accountsById[editingId]?.let {
+                InvestmentEditor(data, it, null, today, ::close, save, ::showAccountHistory)
+            }
+            Editor.SCHEDULE -> {
+                val schedule = data.schedules.find { it.id == editingId }
+                EntryEditor(data, schedule?.occurrence(), today, ::close, save, schedule = schedule, startRepeating = true)
+            }
             Editor.ENTRY -> EntryEditor(
                 data, data.entries.find { it.id == editingId }, selectedMonth.defaultDate(today), ::close, save
             )
@@ -391,7 +444,7 @@ private fun Finora(model: TrackerModel) {
             Confirm(
                 "Replace current data?",
                 "Transactions in backup   ${file.entries.size}\nAccounts in backup   ${file.accounts.size - file.investments.size}\n" +
-                    "Investments in backup   ${file.investments.size}\n\nRestoring replaces all current accounts, investments, transactions, categories and budgets.",
+                    "Investments in backup   ${file.investments.size}\nRecurring schedules   ${file.schedules.size}\n\nRestoring replaces all current accounts, investments, transactions, schedules, categories and budgets.",
                 "Restore", model::cancelRestore, model::restore
             )
         }

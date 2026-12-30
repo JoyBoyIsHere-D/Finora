@@ -64,6 +64,9 @@ fun Ledger.normalizeCategories(merge: Boolean): Ledger {
         entries = entries.map { entry ->
             redirects[entry.category]?.let { entry.copy(category = it) } ?: entry
         },
+        schedules = schedules.map { rule ->
+            redirects[rule.category]?.let { rule.copy(category = it) } ?: rule
+        },
         budgets = budgets.map { budget ->
             budget.copy(categoryIds = budget.categoryIds.mapTo(mutableSetOf()) { redirects[it] ?: it })
         }

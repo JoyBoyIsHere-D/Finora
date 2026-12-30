@@ -104,7 +104,9 @@ fun AccountEditor(
                 }
             )
         } else {
-            val message = if (removal == AccountRemoval.PENDING) {
+            val message = if (removal == AccountRemoval.SCHEDULED) {
+                "Stop recurring transactions for this account before removing it."
+            } else if (removal == AccountRemoval.PENDING) {
                 "Resolve pending transactions before removing this account."
             } else {
                 "Current balance $balance. Bring the balance to zero before removing this account."

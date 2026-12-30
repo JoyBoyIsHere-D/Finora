@@ -20,7 +20,7 @@ enum class Kind(val label: String) {
     EXPENSE("Expense"), INCOME("Income"), TRANSFER("Transfer")
 }
 
-enum class EntryType { REGULAR, SUBSCRIPTION, BALANCE_CORRECTION }
+enum class EntryType { REGULAR, SUBSCRIPTION, BALANCE_CORRECTION, RECURRING }
 
 enum class AccountType(val investmentLabel: String? = null) {
     STANDARD, CREDIT_CARD, MUTUAL_FUNDS("Mutual funds"), STOCKS("Stocks"), ETFS("ETFs")
@@ -97,9 +97,9 @@ data class Entry(
     fun involves(id: String) = account == id || destination == id
 }
 
-enum class AccountRemoval { DELETE, ARCHIVE, DEBT, SURPLUS, PENDING }
+enum class AccountRemoval { DELETE, ARCHIVE, DEBT, SURPLUS, PENDING, SCHEDULED }
 
-const val LEDGER_VERSION = 8
+const val LEDGER_VERSION = 9
 
 @Serializable
 data class Ledger(
@@ -107,13 +107,16 @@ data class Ledger(
     val accounts: List<Account>,
     val categories: List<Category>,
     val entries: List<Entry>,
-    val budgets: List<Budget>
+    val budgets: List<Budget>,
+    val schedules: List<RecurringSchedule> = emptyList()
 ) {
     // Derived lookups belong to this snapshot and are excluded from JSON backups.
     val accountsById by lazy { accounts.associateBy { it.id } }
     val activeStandardAccounts by lazy { accounts.filter { it.isStandard && !it.archived } }
     val archivedStandardAccounts by lazy { accounts.filter { it.isStandard && it.archived } }
     val investments by lazy { accounts.filter { it.isInvestment } }
+    val activeInvestments by lazy { investments.filterNot { it.archived } }
+    val pendingRecurring by lazy { entries.filter { it.pending && it.type == EntryType.RECURRING } }
     val activeCards by lazy { accounts.filter { it.isCard && !it.archived } }
     val archivedCards by lazy { accounts.filter { it.isCard && it.archived } }
     val categoriesById by lazy { categories.associateBy { it.id } }
@@ -155,9 +158,10 @@ data class Ledger(
         val balance = balances.getValue(id)
         return when {
             entries.any { it.pending && it.involves(id) } -> AccountRemoval.PENDING
+            schedules.any { it.account == id || it.destination == id } -> AccountRemoval.SCHEDULED
             balance < 0 -> AccountRemoval.DEBT
             balance > 0 -> AccountRemoval.SURPLUS
-            account.isCard && entries.none { it.involves(id) } -> AccountRemoval.DELETE
+            (account.isCard || account.isInvestment) && entries.none { it.involves(id) } -> AccountRemoval.DELETE
             else -> AccountRemoval.ARCHIVE
         }
     }
@@ -176,8 +180,7 @@ data class Ledger(
         require(categories.distinctBy { it.name.ledgerNameKey() }.size == categories.size)
         require(accounts.all { it.name.isNotBlank() && it.opening in -MAX_PAISE..MAX_PAISE })
         require(accounts.any { it.isStandard })
-        require(investments.distinctBy { it.accountType }.size == investments.size)
-        require(investments.all { !it.archived && it.opening >= 0 && investmentFunded(it) })
+        require(allInvestmentsFunded())
         require(accounts.filterNot { it.isCard }.all { it.creditLimit == null && it.paymentDueDay == null })
         require((activeCards + archivedCards).all {
             it.opening <= 0 && (it.creditLimit ?: 0L) in 1..MAX_PAISE && (it.paymentDueDay ?: 0) in 1..31
@@ -185,7 +188,9 @@ data class Ledger(
         require(categories.all { it.name.isNotBlank() && isCategorySymbol(it.symbol) })
         require(categories.distinctBy { it.symbol }.size == categories.size)
         require(entries.distinctBy { it.id }.size == entries.size)
-        entries.forEach {
+        require(schedules.distinctBy { it.id }.size == schedules.size)
+        schedules.forEach { it.validate() }
+        (entries.asSequence() + schedules.asSequence().map { it.occurrence() }).forEach {
             require(it.amount in 1..MAX_PAISE && it.account in accountIds)
             val year = it.date.year
             if (year !in CALENDAR_YEARS && !(allowLegacyEntryDates && year in 1..9999)) {
@@ -195,7 +200,8 @@ data class Ledger(
             val target = accountsById[it.destination]
             require(!source.isCard || it.kind == Kind.EXPENSE)
             if (source.isInvestment || target?.isInvestment == true) {
-                require(it.kind == Kind.TRANSFER && !it.pending && it.type == EntryType.REGULAR)
+                require(it.kind == Kind.TRANSFER)
+                require(it.type == EntryType.RECURRING || (!it.pending && it.type == EntryType.REGULAR))
                 require(if (source.isInvestment) target?.isStandard == true else source.isStandard)
             }
             if (source.isInvestment) require(it.withdrawalPrincipal != null && it.withdrawalPrincipal in 1..MAX_PAISE)
@@ -210,6 +216,7 @@ data class Ledger(
         if (archived.isNotEmpty()) {
             val totals = balances()
             require(archived.all { totals.getValue(it.id) == 0L })
+            require(schedules.none { archivedAccountFor(it.occurrence()) != null })
             require(entries.none { it.pending && archivedAccountFor(it) != null })
         }
         require(budgets.distinctBy { it.id }.size == budgets.size)

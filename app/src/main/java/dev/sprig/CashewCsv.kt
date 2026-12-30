@@ -91,7 +91,11 @@ object CashewCsv {
                     Account(newId(), record.account, 0)
                 }
                 if (account.archived) {
-                    val location = if (account.isCard) "Manage cards" else "Settings → Archived accounts"
+                    val location = when {
+                        account.isCard -> "Manage cards"
+                        account.isInvestment -> "Manage investments"
+                        else -> "Settings → Archived accounts"
+                    }
                     throw CsvIssue("Restore ${account.name} in $location before importing new transactions.")
                 }
                 if (account.isInvestment) {

@@ -127,7 +127,7 @@ fun ManageCardsScreen(
         when (reason) {
             AccountRemoval.DELETE -> Confirm(
                 "Delete ${card.name}?", "This unused card will be permanently deleted.", "Delete",
-                dismiss, { dismiss(); save(LedgerChange.DeleteCard(card.id)) }
+                dismiss, { dismiss(); save(LedgerChange.DeleteUnusedAccount(card.id)) }
             )
             AccountRemoval.ARCHIVE -> Confirm(
                 "Archive ${card.name}?", "Your transactions will stay in Activity. You can restore this card later.",
@@ -136,6 +136,7 @@ fun ManageCardsScreen(
             else -> {
                 val message = when (reason) {
                     AccountRemoval.PENDING -> "Resolve pending transactions before removing this card."
+                    AccountRemoval.SCHEDULED -> "Stop recurring transactions for this card before removing it."
                     AccountRemoval.DEBT -> "Settle the outstanding balance before removing this card."
                     else -> "Reconcile the credit balance before removing this card."
                 }

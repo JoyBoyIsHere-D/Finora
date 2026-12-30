@@ -87,6 +87,13 @@ class TrackerModel(application: Application) : AndroidViewModel(application) {
 
     fun edit(change: LedgerChange) = runTask("Couldn’t save changes.", editing = true) {
         _data.value = store.edit(change)
+        if (change is LedgerChange.SaveSchedule && change.previous == null) {
+            notices.send("Schedule saved. Review due entries in Activity → Recurring.")
+        }
+    }
+
+    fun collectDue(today: java.time.LocalDate) = runTask("Couldn’t load recurring transactions. Reopen Finora to retry.") {
+        _data.value = store.collectDue(today)
     }
 
     fun export(uri: Uri) = runTask("Couldn’t write the backup.") {

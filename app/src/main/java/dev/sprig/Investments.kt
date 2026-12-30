@@ -1,16 +1,11 @@
 package dev.sprig
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ShowChart
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlin.math.abs
@@ -28,55 +23,29 @@ internal fun investmentResult(result: Long): String = when {
     else -> "No gain or loss"
 }
 
-@Composable
-internal fun InvestmentPanel(data: Ledger, balances: Map<String, Long>, open: (AccountType) -> Unit) {
-    Panel {
-        Heading("Investments")
-        LabelAndValue(label = { Text("Total invested", color = Muted) }) {
-            Text(displayMoney(data.investments.sumOf { balances.getValue(it.id) }), fontWeight = FontWeight.Bold)
-        }
-        for (type in investmentTypes) {
-            val account = data.investments.find { it.accountType == type }
-            val icon = when (type) {
-                AccountType.MUTUAL_FUNDS -> Icons.Rounded.PieChart
-                AccountType.STOCKS -> Icons.AutoMirrored.Rounded.ShowChart
-                else -> Icons.Rounded.Layers
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            DetailRow(
-                Badge(icon, MaterialTheme.colorScheme.primary),
-                requireNotNull(type.investmentLabel), null, { open(type) }
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(displayMoney(balances[account?.id] ?: 0L), fontWeight = FontWeight.SemiBold)
-                    Icon(Icons.Rounded.ChevronRight, null, tint = Muted)
-                }
-            }
-        }
-    }
-}
-
 private enum class Movement(val label: String) {
-    INVEST("Invest"), WITHDRAW("Withdraw"), OPENING("Opening balance")
+    INVEST("Invest"), WITHDRAW("Withdraw")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InvestmentEditor(
     data: Ledger,
-    type: AccountType,
+    investment: Account,
     entry: Entry?,
     today: LocalDate,
     dismiss: () -> Unit,
     save: SaveChange,
-    showActivity: ((String) -> Unit)? = null
+    showActivity: ((String) -> Unit)? = null,
+    schedule: RecurringSchedule? = null
 ) {
     val preferences = LocalPreferences.current
-    val accountId = rememberSaveable { newId() }
-    val investment = remember(data, type) { data.investmentAccount(type, accountId) }
+    var repeatOptions by rememberRepeatOptions(schedule, false)
+    val scheduling = repeatOptions.frequency != null
+    val recurring = entry?.type == EntryType.RECURRING
+    val reviewing = recurring && entry?.pending == true && schedule == null
     val entryId = rememberSaveable { entry?.id ?: newId() }
     val created = rememberSaveable { entry?.created ?: System.currentTimeMillis() }
-    val existing = investment.id in data.accountsById
     val currentBalances = remember(data) { data.balances() }
     val beforeTransfer = remember(data, entry) {
         if (entry == null) currentBalances else data.balances(excludingId = entry.id)
@@ -85,9 +54,6 @@ internal fun InvestmentEditor(
     val focus = LocalFocusManager.current
     var mode by rememberSaveable {
         mutableStateOf(if (entry?.withdrawalPrincipal != null) Movement.WITHDRAW else Movement.INVEST)
-    }
-    var opening by rememberSaveable {
-        mutableStateOf(investment.opening.takeIf { it > 0 }?.let(::editableAmount).orEmpty())
     }
     var bank by rememberSaveable {
         mutableStateOf(
@@ -119,6 +85,7 @@ internal fun InvestmentEditor(
             destination = if (withdrawal) bank else investment.id,
             category = null, note = note.trim(), day = day,
             created = created, title = entry?.title.orEmpty(),
+            type = if (recurring) EntryType.RECURRING else EntryType.REGULAR,
             withdrawalPrincipal = principal
         )
     } else null
@@ -126,17 +93,16 @@ internal fun InvestmentEditor(
         draft == null || data.investmentFunded(investment, entry?.id, draft)
     }
     val canDelete = remember(data, entry) { entry != null && data.investmentFunded(investment, entry.id) }
-    Sheet(requireNotNull(type.investmentLabel), dismiss) {
+    Sheet(if (schedule == null) investment.name else "Edit schedule · ${investment.name}", dismiss) {
         if (entry == null) {
             LabelAndValue(label = { Text("Invested  ${displayMoney(balance)}", color = Muted) }) {
-                if (existing && showActivity != null) {
+                if (showActivity != null) {
                     TextButton(onClick = { showActivity(investment.id) }) { Text("View activity") }
                 }
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (option in Movement.entries) {
-                if (entry != null && option == Movement.OPENING) continue
                 FilterChip(
                     selected = mode == option,
                     onClick = {
@@ -149,83 +115,78 @@ internal fun InvestmentEditor(
                 )
             }
         }
-        if (mode == Movement.OPENING) {
-            Text("Enter what you paid for holdings you already had. Your cash and bank balances stay unchanged.")
-            AmountField(opening, { opening = it }, opening = true, allowNegative = false)
-            val updated = parseAmount(opening)?.let { investment.copy(opening = it) }
-            val valid = updated != null && updated.opening >= 0 && data.investmentFunded(updated)
-            if (updated != null && updated.opening >= 0 && !valid) {
-                Text("This balance would leave an earlier withdrawal uncovered.", color = Coral)
+        val accounts = data.activeStandardAccounts.map {
+            it.id to "${it.name} · ${displayMoney(currentBalances.getValue(it.id))}"
+        }
+        Picker(if (withdrawal) "Receive in" else "Invest from", bank, accounts) { bank = it }
+        if (accounts.isEmpty()) Text("Add or restore an account first.", color = Muted)
+        if (withdrawal) {
+            AmountField(cost, { cost = it }, label = "Original cost of units sold") {
+                if (balance in 1..MAX_PAISE) {
+                    TextButton(onClick = {
+                        focus.clearFocus()
+                        cost = editableAmount(balance)
+                    }) { Text("All") }
+                }
             }
-            Actions(
-                enabled = valid && updated != investment,
-                onSave = { save(LedgerChange.SaveAccount(requireNotNull(updated))) },
-                saveLabel = "Save opening balance"
-            )
+        }
+        key(mode) {
+            TransactionAmount(
+                amount, openInitially = openKeypad,
+                label = if (withdrawal) "Amount received" else "Amount invested"
+            ) { if (withdrawal) received = it else invested = it }
+        }
+        when {
+            !scheduling && principal != null && principal > balance ->
+                Text("Original cost cannot exceed ${displayMoney(balance)}.", color = Coral)
+            !scheduling && !funded -> Text("This would leave a negative investment balance. Check the date and amount.", color = Coral)
+            !scheduling && draft != null -> {
+                val after = beforeTransfer.getValue(bank) + if (withdrawal) draft.amount else -draft.amount
+                val result = draft.realizedReturn
+                LabelAndValue(label = {
+                    Text("Balance after  ${displayMoney(after)}", color = if (after < 0) Coral else Muted)
+                }) {
+                    if (result != null) {
+                        Text(investmentResult(result), color = if (result < 0) Coral else Positive)
+                    }
+                }
+                if (!withdrawal && after < 0) Text("Insufficient account balance.", color = Coral)
+            }
+        }
+        OutlinedTextField(
+            note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") }, maxLines = 4
+        )
+        if (entry == null || schedule != null) {
+            RepeatFields(day, { day = it.toEpochDay() }, repeatOptions, schedule != null) { repeatOptions = it }
         } else {
-            val accounts = data.activeStandardAccounts.map {
-                it.id to "${it.name} · ${displayMoney(currentBalances.getValue(it.id))}"
-            }
-            Picker(if (withdrawal) "Receive in" else "Invest from", bank, accounts) { bank = it }
-            if (accounts.isEmpty()) Text("Add or restore an account first.", color = Muted)
-            if (withdrawal) {
-                AmountField(cost, { cost = it }, label = "Original cost of units sold") {
-                    if (balance in 1..MAX_PAISE) {
-                        TextButton(onClick = {
-                            focus.clearFocus()
-                            cost = editableAmount(balance)
-                        }) { Text("All") }
-                    }
-                }
-            }
-            key(mode) {
-                TransactionAmount(
-                    amount, openInitially = openKeypad,
-                    label = if (withdrawal) "Amount received" else "Amount invested"
-                ) { if (withdrawal) received = it else invested = it }
-            }
-            when {
-                principal != null && principal > balance ->
-                    Text("Original cost cannot exceed ${displayMoney(balance)}.", color = Coral)
-                !funded -> Text("This would leave a negative investment balance. Check the date and amount.", color = Coral)
-                draft != null -> {
-                    val after = beforeTransfer.getValue(bank) + if (withdrawal) draft.amount else -draft.amount
-                    val result = draft.realizedReturn
-                    LabelAndValue(label = {
-                        Text("Balance after  ${displayMoney(after)}", color = if (after < 0) Coral else Muted)
-                    }) {
-                        if (result != null) {
-                            Text(investmentResult(result), color = if (result < 0) Coral else Positive)
-                        }
-                    }
-                    if (!withdrawal && after < 0) Text("Insufficient account balance.", color = Coral)
-                }
-            }
-            OutlinedTextField(
-                note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") }, maxLines = 4
-            )
             DateButton(LocalDate.ofEpochDay(day)) { day = it.toEpochDay() }
-            Actions(
-                enabled = draft != null && funded && accounts.any { it.first == bank },
-                onSave = { save(LedgerChange.SaveEntry(requireNotNull(draft), investment.takeUnless { existing })) },
-                deletion = entry?.takeIf { canDelete }?.let { saved ->
-                    val from = data.accountsById.getValue(saved.account).name
-                    val to = data.accountsById.getValue(requireNotNull(saved.destination)).name
-                    val date = preferences.dateStyle.format(saved.date)
-                    val original = saved.withdrawalPrincipal?.let { "\nOriginal cost ${displayMoney(it)}" }.orEmpty()
-                    Deletion("transfer", "${displayMoney(saved.amount)}$original\n$from → $to\n$date\n\nThis reverses the transfer.") {
-                        save(LedgerChange.DeleteEntry(saved.id))
-                    }
-                },
-                saveLabel = when {
-                    entry != null -> "Save changes"
-                    withdrawal -> "Record withdrawal"
-                    else -> "Record investment"
+            if (recurring) Text("Changes affect only this occurrence.", color = Muted)
+        }
+        Actions(
+            enabled = draft != null && (scheduling || funded) && accounts.any { it.first == bank } &&
+                repeatOptions.valid(day, schedule != null),
+            onSave = { save(repeatOptions.change(requireNotNull(draft), schedule)) },
+            deletion = entry?.takeIf { !scheduling && canDelete }?.let { saved ->
+                val from = data.accountsById.getValue(saved.account).name
+                val to = data.accountsById.getValue(requireNotNull(saved.destination)).name
+                val date = preferences.dateStyle.format(saved.date)
+                val original = saved.withdrawalPrincipal?.let { "\nOriginal cost ${displayMoney(it)}" }.orEmpty()
+                val effect = if (reviewing) "Other occurrences will stay unchanged." else "This reverses the transfer."
+                Deletion("transfer", "${displayMoney(saved.amount)}$original\n$from → $to\n$date\n\n$effect") {
+                    save(LedgerChange.DeleteEntry(saved.id))
                 }
-            )
-            if (entry != null && !canDelete) {
-                Text("Deleting this deposit would leave a negative balance. Adjust the withdrawals first.", color = Muted)
+            },
+            skipOccurrence = reviewing,
+            saveLabel = when {
+                scheduling -> "Save schedule"
+                reviewing -> "Confirm transfer"
+                entry != null -> "Save changes"
+                withdrawal -> "Record withdrawal"
+                else -> "Record investment"
             }
+        )
+        if (entry != null && !scheduling && !canDelete) {
+            Text("Deleting this deposit would leave a negative balance. Adjust the withdrawals first.", color = Muted)
         }
     }
 }

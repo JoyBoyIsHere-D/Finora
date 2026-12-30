@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -47,6 +49,13 @@ private val budgetMigration = object : Migration(2, 3) {
 
 @Dao
 interface LedgerDao {
+    @Query("SELECT * FROM RecurringSchedule ORDER BY nextDay, id")
+    suspend fun schedules(): List<RecurringSchedule>
+    @Upsert suspend fun saveSchedules(items: List<RecurringSchedule>)
+    @Query("DELETE FROM RecurringSchedule WHERE id = :id") suspend fun stopSchedule(id: String)
+    @Query("DELETE FROM RecurringSchedule") suspend fun clearSchedules()
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addOccurrences(items: List<Entry>)
+
     @Query("SELECT * FROM Account ORDER BY rowid") suspend fun accounts(): List<Account>
     @Query("SELECT * FROM Category ORDER BY rowid") suspend fun categories(): List<Category>
     @Query("SELECT * FROM Entry ORDER BY day DESC, created DESC") suspend fun entries(): List<Entry>
@@ -57,7 +66,7 @@ interface LedgerDao {
     @Upsert suspend fun saveEntries(items: List<Entry>)
     @Upsert suspend fun saveBudgets(items: List<Budget>)
 
-    @Query("DELETE FROM Account WHERE id = :id") suspend fun deleteCard(id: String)
+    @Query("DELETE FROM Account WHERE id = :id") suspend fun deleteUnusedAccount(id: String)
     @Query("DELETE FROM Entry WHERE id = :id") suspend fun deleteEntry(id: String)
 
     @Query("""
@@ -75,15 +84,16 @@ interface LedgerDao {
 }
 
 @Database(
-    entities = [Account::class, Category::class, Entry::class, Budget::class],
-    version = 8,
+    entities = [Account::class, Category::class, Entry::class, Budget::class, RecurringSchedule::class],
+    version = 9,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8)
+        AutoMigration(from = 7, to = 8),
+        AutoMigration(from = 8, to = 9)
     ]
 )
 abstract class SprigDatabase : RoomDatabase() {
@@ -112,6 +122,7 @@ class LedgerStore(private val database: SprigDatabase) {
         dao.saveCategories(updated.categories.filter { it != data.categoriesById[it.id] })
         if (updated.categories.size < data.categories.size) {
             dao.saveEntries(updated.entries.filterIndexed { i, entry -> entry != data.entries[i] })
+            dao.saveSchedules(updated.schedules)
             dao.saveBudgets(updated.budgets.filterIndexed { i, budget -> budget != data.budgets[i] })
             for (id in data.categoriesById.keys - updated.categoriesById.keys) dao.deleteCategory(id)
         }
@@ -119,13 +130,24 @@ class LedgerStore(private val database: SprigDatabase) {
     }
 
     private suspend fun snapshot() =
-        Ledger(LEDGER_VERSION, dao.accounts(), dao.categories(), dao.entries(), dao.budgets())
+        Ledger(LEDGER_VERSION, dao.accounts(), dao.categories(), dao.entries(), dao.budgets(), dao.schedules())
 
     private suspend fun insert(data: Ledger) {
         dao.saveAccounts(data.accounts)
         dao.saveCategories(data.categories)
         dao.saveEntries(data.entries)
         dao.saveBudgets(data.budgets)
+        dao.saveSchedules(data.schedules)
+    }
+
+    // Persist the cursor and its pending transactions in the same Room transaction.
+    suspend fun collectDue(today: java.time.LocalDate) = transaction {
+        for (rule in schedules().filter { it.nextDate <= today }) {
+            val occurrences = mutableListOf<Entry>()
+            val next = rule.advanceThrough(today) { occurrences.add(it) }
+            addOccurrences(occurrences)
+            if (next == null) stopSchedule(rule.id) else saveSchedules(listOf(next))
+        }
     }
 
     suspend fun edit(change: LedgerChange) = transaction {
@@ -133,7 +155,8 @@ class LedgerStore(private val database: SprigDatabase) {
             is LedgerChange.SaveAccount -> {
                 val previous = accounts().find { it.id == change.account.id }
                 require(previous?.archived != true && !change.account.archived)
-                require(previous == null || previous.accountType == change.account.accountType)
+                require(previous == null || previous.accountType == change.account.accountType ||
+                    (previous.isInvestment && change.account.isInvestment))
                 saveAccounts(listOf(change.account))
             }
             is LedgerChange.ArchiveAccount -> {
@@ -146,24 +169,24 @@ class LedgerStore(private val database: SprigDatabase) {
                 val account = accounts().single { it.id == change.id && it.archived }
                 saveAccounts(listOf(account.copy(archived = false)))
             }
-            is LedgerChange.DeleteCard -> {
+            is LedgerChange.DeleteUnusedAccount -> {
                 val data = snapshot()
                 require(!data.accountsById.getValue(change.id).archived)
                 require(data.accountRemoval(change.id, data.balances()) == AccountRemoval.DELETE)
-                deleteCard(change.id)
+                deleteUnusedAccount(change.id)
             }
             is LedgerChange.SaveCategory -> saveCategories(listOf(change.category))
             is LedgerChange.SaveEntry -> {
                 require(change.entry.date.year in CALENDAR_YEARS)
-                change.newInvestment?.let { investment ->
-                    require(investment.isInvestment && investment.opening == 0L)
-                    require(change.entry.destination == investment.id && accounts().none { it.id == investment.id })
-                    saveAccounts(listOf(investment))
-                }
                 require(!involvesArchivedAccount(change.entry.id))
                 require(accounts().none { it.archived && change.entry.involves(it.id) })
                 saveEntries(listOf(change.entry))
             }
+            is LedgerChange.SaveSchedule -> {
+                require(schedules().find { it.id == change.schedule.id } == change.previous)
+                saveSchedules(listOf(change.schedule))
+            }
+            is LedgerChange.StopSchedule -> stopSchedule(change.id)
             is LedgerChange.DeleteEntry -> {
                 require(!involvesArchivedAccount(change.id))
                 deleteEntry(change.id)
@@ -184,6 +207,7 @@ class LedgerStore(private val database: SprigDatabase) {
     }
 
     suspend fun restore(data: Ledger) = transaction(allowLegacyEntryDates = false) {
+        clearSchedules()
         clearEntries()
         clearBudgets()
         clearCategories()

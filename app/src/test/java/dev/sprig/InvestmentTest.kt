@@ -63,7 +63,7 @@ class InvestmentTest {
         }
     }
 
-    @Test fun malformedTransfersAndDuplicateTypesAreRejectedOnRestore() {
+    @Test fun malformedTransfersAndDuplicateNamesAreRejectedOnRestore() {
         val invalid = listOf(
             deposit.copy(pending = true), deposit.copy(withdrawalPrincipal = 5),
             sale.copy(withdrawalPrincipal = null), sale.copy(withdrawalPrincipal = 0),
@@ -75,7 +75,7 @@ class InvestmentTest {
             assertThrows(IllegalArgumentException::class.java) { decodeLedgerBackup(Json.encodeToString(data)) }
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ledger.copy(accounts = ledger.accounts + stock.copy(id = "x", name = "More")).validate()
+            ledger.copy(accounts = ledger.accounts + stock.copy(id = "x", name = "stocks")).validate()
         }
     }
 
@@ -92,10 +92,19 @@ class InvestmentTest {
         assertFalse(filter.matches(deposit, ledger))
     }
 
-    @Test fun existingBankNamesDoNotPreventCreatingTheFirstInvestment() {
-        val existing = ledger.copy(accounts = listOf(bank.copy(name = "Stocks")), entries = emptyList())
-        val investment = existing.investmentAccount(AccountType.STOCKS, stock.id)
-        existing.copy(accounts = existing.accounts + investment, entries = listOf(deposit)).validate()
-        assertEquals(stock, ledger.investmentAccount(AccountType.STOCKS, "other"))
+    @Test fun namedInvestmentsOfTheSameTypeKeepSeparateActivityAndRollUpByCategory() {
+        val other = stock.copy(id = "x", name = "Acme", opening = 12_500)
+        val data = ledger.copy(accounts = ledger.accounts + other)
+        data.validate()
+        val totals = data.investmentTotals(data.balances())
+        assertEquals(62_500L, totals[AccountType.STOCKS])
+        assertEquals(10_000L, totals[AccountType.MUTUAL_FUNDS])
+        assertEquals(72_500L, totals.values.sum())
+        val renamed = data.copy(accounts = data.accounts.map { if (it == stock) it.copy(name = "Growth") else it })
+        assertEquals("Growth", renamed.investmentFor(sale)?.name)
+        assertEquals(renamed, decodeLedgerBackup(Json.encodeToString(renamed)))
+        assertEquals(ledger, decodeLedgerBackup(Json.encodeToString(ledger.copy(version = 8))))
+        assertEquals(AccountRemoval.SURPLUS, data.accountRemoval(other.id, data.balances()))
+        assertEquals(AccountRemoval.DELETE, data.accountRemoval(etf.id, data.balances()))
     }
 }
