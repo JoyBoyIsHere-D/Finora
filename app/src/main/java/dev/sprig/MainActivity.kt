@@ -93,7 +93,7 @@ private enum class ActivityOrigin(val tab: Tab) {
     HOME(Tab.HOME), BUDGETS(Tab.BUDGETS), ACCOUNTS(Tab.ACCOUNTS), CARDS(Tab.ACCOUNTS)
 }
 
-enum class Editor { ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CARD, PAY_CARD, CATEGORY, SETTINGS }
+enum class Editor { ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CARD, PAY_CARD, INVESTMENT, CATEGORY, SETTINGS }
 
 @Composable
 private fun Finora(model: TrackerModel) {
@@ -340,6 +340,9 @@ private fun Finora(model: TrackerModel) {
         val save: SaveChange = model::edit
         val selectedMonth = if (tab == Tab.ACCOUNTS) currentMonth else FIRST_MONTH.plusMonths(pager.currentPage.toLong())
         when (editor) {
+            Editor.INVESTMENT -> InvestmentEditor(
+                data, AccountType.valueOf(requireNotNull(editingId)), null, today, ::close, save, ::showAccountHistory
+            )
             Editor.ENTRY -> EntryEditor(
                 data, data.entries.find { it.id == editingId }, selectedMonth.defaultDate(today), ::close, save
             )
@@ -387,7 +390,8 @@ private fun Finora(model: TrackerModel) {
         preview?.let { file ->
             Confirm(
                 "Replace current data?",
-                "Transactions in backup   ${file.entries.size}\nAccounts in backup   ${file.accounts.size}\n\nRestoring replaces all current accounts, transactions, categories and budgets.",
+                "Transactions in backup   ${file.entries.size}\nAccounts in backup   ${file.accounts.size - file.investments.size}\n" +
+                    "Investments in backup   ${file.investments.size}\n\nRestoring replaces all current accounts, investments, transactions, categories and budgets.",
                 "Restore", model::cancelRestore, model::restore
             )
         }

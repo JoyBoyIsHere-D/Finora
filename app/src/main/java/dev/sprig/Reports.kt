@@ -32,7 +32,7 @@ private const val CORRECTION_LABEL = "Balance correction"
 @Composable
 fun EntryRow(entry: Entry, data: Ledger, edit: (String) -> Unit, showDate: Boolean = true) {
     val category = data.categoriesById[entry.category]
-    val description = category?.name ?: "Transfer"
+    val description = category?.name ?: entry.investmentAction(data) ?: "Transfer"
     val account = data.accountsById.getValue(entry.account).name
     val route = entry.destination?.let { "$account → ${data.accountsById.getValue(it).name}" } ?: account
     val label = entry.title.ifBlank { entry.note }
@@ -43,7 +43,8 @@ fun EntryRow(entry: Entry, data: Ledger, edit: (String) -> Unit, showDate: Boole
         "Subscription".takeIf { entry.type == EntryType.SUBSCRIPTION },
         LocalPreferences.current.dateStyle.format(entry.date, short = true).takeIf { showDate },
         description.takeIf { label.isNotBlank() && !(correction && it.equals(CORRECTION_LABEL, true)) },
-        route
+        route,
+        entry.realizedReturn?.let { investmentResult(it) }
     ).joinToString(" · ")
     DetailRow(
         category?.badge() ?: Badge(Icons.Rounded.SwapHoriz, Muted),
@@ -130,7 +131,8 @@ class HistoryFilter {
         fun String?.matchesTerm() = this?.contains(term, ignoreCase = true) == true
         return term.isEmpty() || entry.note.matchesTerm() || entry.title.matchesTerm() ||
             (entry.type == EntryType.BALANCE_CORRECTION && CORRECTION_LABEL.matchesTerm()) ||
-            entry.kind.label.matchesTerm() || data.categoriesById[entry.category]?.name.matchesTerm() ||
+            entry.investmentAction(data).matchesTerm() || entry.kind.label.matchesTerm() ||
+            data.categoriesById[entry.category]?.name.matchesTerm() ||
             data.accountsById[entry.account]?.name.matchesTerm() ||
             data.accountsById[entry.destination]?.name.matchesTerm()
     }

@@ -169,18 +169,30 @@ fun AmountField(
     text: String,
     update: (String) -> Unit,
     opening: Boolean = false,
-    label: String = if (opening) "Opening balance" else "Amount"
+    label: String = if (opening) "Opening balance" else "Amount",
+    allowNegative: Boolean = opening,
+    trailingIcon: @Composable (() -> Unit)? = null
 ) {
     val parsed = parseAmount(text)
-    val invalid = text.isNotEmpty() && (parsed == null || (!opening && parsed <= 0))
+    val invalid = text.isNotEmpty() && (
+        parsed == null || (!allowNegative && parsed < 0) || (!opening && parsed == 0L)
+    )
     OutlinedTextField(
         value = text, onValueChange = update, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text(label) },
         prefix = { Text("₹ ") }, isError = invalid,
-        keyboardOptions = KeyboardOptions(keyboardType = if (opening) KeyboardType.Text else KeyboardType.Decimal),
+        keyboardOptions = KeyboardOptions(keyboardType = if (allowNegative) KeyboardType.Text else KeyboardType.Decimal),
+        trailingIcon = trailingIcon,
         textStyle = MaterialTheme.typography.headlineSmall,
         supportingText = if (invalid) {
-            { Text(if (opening) "Enter a valid balance." else "Enter a positive amount with up to two decimal places.") }
+            {
+                val message = when {
+                    allowNegative -> "Enter a valid balance."
+                    opening -> "Enter zero or a positive amount."
+                    else -> "Enter a positive amount with up to two decimal places."
+                }
+                Text(message)
+            }
         } else null
     )
 }

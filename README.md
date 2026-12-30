@@ -100,6 +100,16 @@ If you intentionally paid more than you owed, record a **Transfer** to the card 
 
 Open the card’s **⋮** menu to edit it, view its transactions or remove it. Resolve pending entries and bring the balance to zero before removal. After confirmation, Finora deletes unused cards and archives cards with history. Archived transactions remain in reports and budgets. Use **Archived cards → Show → Restore** before editing those transactions or adding new ones.
 
+## Track investments
+
+In **Accounts → Investments**, choose **Mutual funds**, **Stocks** or **ETFs**. Each balance tracks the original cost of what you still hold. Check your broker for current market values. Finora stays offline.
+
+- **Opening balance** records investments you already held when you started tracking. It leaves cash and bank balances unchanged.
+- **Invest** moves the amount from a cash or bank account into the selected investment. Use the note to identify a particular holding.
+- **Withdraw** records the original cost of the portion sold and the amount you received. Tap **All** to fill in the entire invested cost for that type. For example, selling ₹5,000 of invested capital for ₹6,000 reduces investments by ₹5,000, credits ₹6,000 to your account and shows a ₹1,000 gain in Activity.
+
+These transfers stay out of income, spending and budgets. **View activity** opens the selected month for that investment. Tap a transfer to edit or delete it. If changing an earlier deposit would leave a negative investment balance, adjust the affected withdrawals first.
+
 ## Budgets and categories
 
 Open **Budgets → Add budget** or tap an existing budget. Set the limit, dates and category rules, then choose a **Payment method**.
@@ -134,7 +144,7 @@ On upgrade, Finora combines these pairs when both categories exist. Transactions
 
 ## Back up and restore
 
-Use **Settings → Save backup** to export a plain-text JSON file. Keep it private. **Restore backup** checks the file and asks before replacing the current ledger. Backups include cards, archive status, categories, transactions and budgets. Finora reads backup versions 1–7 and applies the category cleanup to versions 1–4.
+Use **Settings → Save backup** to export a plain-text JSON file. Keep it private. **Restore backup** checks the file and asks before replacing the current ledger. Backups include investments, cards, archive status, categories, transactions and budgets. Finora reads backup versions 1–8 and applies the category cleanup to versions 1–4.
 
 Transaction and budget dates must fall between 1900 and 2100, inclusive. If a backup contains a date outside that range, Finora rejects the restore and leaves your current ledger intact.
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 internal fun TransactionAmount(
     amount: String,
     openInitially: Boolean,
+    label: String = "Amount",
     onApply: (String) -> Unit
 ) {
     val prefs = LocalPreferences.current
@@ -42,7 +43,7 @@ internal fun TransactionAmount(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Amount", fontSize = 12.sp, color = Muted)
+            Text(label, fontSize = 12.sp, color = Muted)
             val value = parseAmount(amount) ?: 0L
             Text(
                 money(value, prefs.indianGrouping, prefs.alwaysShowPaise),

@@ -32,6 +32,13 @@ fun EntryEditor(
         )
         return
     }
+    if (entry != null) {
+        val investment = data.investmentFor(entry)
+        if (investment != null) {
+            InvestmentEditor(data, investment.accountType, entry, defaultDate, dismiss, save)
+            return
+        }
+    }
     val preferences = LocalPreferences.current
     val balances = remember(data, entry) { data.balances(excludingId = entry?.id) }
     val initialAmount = entry?.amount ?: paymentCard?.let { -balances.getValue(it) }

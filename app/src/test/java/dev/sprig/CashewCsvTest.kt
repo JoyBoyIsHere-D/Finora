@@ -26,6 +26,12 @@ class CashewCsvTest {
     private fun read(vararg rows: String, base: Ledger = ledger) =
         CashewCsv.preview((header + "\r\n" + rows.joinToString("\r\n")).reader(), base)
 
+    @Test fun investmentAccountsCannotReceiveImportedExpenses() {
+        val investment = Account("s", "Stocks", 0, AccountType.STOCKS)
+        val data = ledger.copy(accounts = ledger.accounts + investment)
+        assertThrows(CsvIssue::class.java) { read(purchase.replaceFirst("Cash", "Stocks"), base = data) }
+    }
+
     @Test fun archivedCardsRejectNewImportsButAllowDuplicateDetection() {
         val card = Account("card", "Card", 0, AccountType.CREDIT_CARD, 10_000, 15)
         val active = ledger.copy(accounts = ledger.accounts + card)

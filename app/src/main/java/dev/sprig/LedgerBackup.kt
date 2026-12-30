@@ -30,8 +30,9 @@ fun decodeLedgerBackup(text: String): Ledger {
         )
     } else {
         val decoded = Json.decodeFromJsonElement(Ledger.serializer(), contents)
-        if (decoded.version in 2..6) decoded.copy(version = LEDGER_VERSION) else decoded
+        if (decoded.version in 2..7) decoded.copy(version = LEDGER_VERSION) else decoded
     }
+    if (version in 1..7) require(ledger.investments.isEmpty())
     require(ledger.categoriesById.size == ledger.categories.size)
     return ledger.normalizeCategories(merge = version in 1..4).also { it.validate() }
 }

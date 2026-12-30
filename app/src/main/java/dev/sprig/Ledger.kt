@@ -9,7 +9,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
-private const val MAX_PAISE = 999_999_999_999L
+internal const val MAX_PAISE = 999_999_999_999L
 const val OVERALL = "overall"
 
 fun newId(): String = UUID.randomUUID().toString()
@@ -22,7 +22,9 @@ enum class Kind(val label: String) {
 
 enum class EntryType { REGULAR, SUBSCRIPTION, BALANCE_CORRECTION }
 
-enum class AccountType { STANDARD, CREDIT_CARD }
+enum class AccountType(val investmentLabel: String? = null) {
+    STANDARD, CREDIT_CARD, MUTUAL_FUNDS("Mutual funds"), STOCKS("Stocks"), ETFS("ETFs")
+}
 
 @Serializable
 @Entity
@@ -36,6 +38,8 @@ data class Account(
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false
 ) {
     val isCard: Boolean get() = accountType == AccountType.CREDIT_CARD
+    val isStandard: Boolean get() = accountType == AccountType.STANDARD
+    val isInvestment: Boolean get() = accountType.investmentLabel != null
 
     fun nextDueDate(today: LocalDate): LocalDate {
         val day = requireNotNull(paymentDueDay)
@@ -80,8 +84,11 @@ data class Entry(
     val created: Long,
     @ColumnInfo(defaultValue = "''") val title: String = "",
     @ColumnInfo(defaultValue = "0") val pending: Boolean = false,
-    @ColumnInfo(defaultValue = "'REGULAR'") val type: EntryType = EntryType.REGULAR
+    @ColumnInfo(defaultValue = "'REGULAR'") val type: EntryType = EntryType.REGULAR,
+    // On withdrawal, amount is cash received and this is the original cost removed.
+    val withdrawalPrincipal: Long? = null
 ) {
+    val realizedReturn: Long? get() = withdrawalPrincipal?.let { amount - it }
     val date: LocalDate get() = LocalDate.ofEpochDay(day)
     private val countsTowardCashFlow: Boolean
         get() = !pending && type != EntryType.BALANCE_CORRECTION
@@ -92,7 +99,7 @@ data class Entry(
 
 enum class AccountRemoval { DELETE, ARCHIVE, DEBT, SURPLUS, PENDING }
 
-const val LEDGER_VERSION = 7
+const val LEDGER_VERSION = 8
 
 @Serializable
 data class Ledger(
@@ -104,8 +111,9 @@ data class Ledger(
 ) {
     // Derived lookups belong to this snapshot and are excluded from JSON backups.
     val accountsById by lazy { accounts.associateBy { it.id } }
-    val activeStandardAccounts by lazy { accounts.filter { !it.isCard && !it.archived } }
-    val archivedStandardAccounts by lazy { accounts.filter { !it.isCard && it.archived } }
+    val activeStandardAccounts by lazy { accounts.filter { it.isStandard && !it.archived } }
+    val archivedStandardAccounts by lazy { accounts.filter { it.isStandard && it.archived } }
+    val investments by lazy { accounts.filter { it.isInvestment } }
     val activeCards by lazy { accounts.filter { it.isCard && !it.archived } }
     val archivedCards by lazy { accounts.filter { it.isCard && it.archived } }
     val categoriesById by lazy { categories.associateBy { it.id } }
@@ -167,7 +175,9 @@ data class Ledger(
         require(accounts.distinctBy { it.name.ledgerNameKey() }.size == accounts.size)
         require(categories.distinctBy { it.name.ledgerNameKey() }.size == categories.size)
         require(accounts.all { it.name.isNotBlank() && it.opening in -MAX_PAISE..MAX_PAISE })
-        require(accounts.any { !it.isCard })
+        require(accounts.any { it.isStandard })
+        require(investments.distinctBy { it.accountType }.size == investments.size)
+        require(investments.all { !it.archived && it.opening >= 0 && investmentFunded(it) })
         require(accounts.filterNot { it.isCard }.all { it.creditLimit == null && it.paymentDueDay == null })
         require((activeCards + archivedCards).all {
             it.opening <= 0 && (it.creditLimit ?: 0L) in 1..MAX_PAISE && (it.paymentDueDay ?: 0) in 1..31
@@ -181,7 +191,15 @@ data class Ledger(
             if (year !in CALENDAR_YEARS && !(allowLegacyEntryDates && year in 1..9999)) {
                 throw TransactionDateIssue()
             }
-            require(!accountsById.getValue(it.account).isCard || it.kind == Kind.EXPENSE)
+            val source = accountsById.getValue(it.account)
+            val target = accountsById[it.destination]
+            require(!source.isCard || it.kind == Kind.EXPENSE)
+            if (source.isInvestment || target?.isInvestment == true) {
+                require(it.kind == Kind.TRANSFER && !it.pending && it.type == EntryType.REGULAR)
+                require(if (source.isInvestment) target?.isStandard == true else source.isStandard)
+            }
+            if (source.isInvestment) require(it.withdrawalPrincipal != null && it.withdrawalPrincipal in 1..MAX_PAISE)
+            else require(it.withdrawalPrincipal == null)
             if (it.kind == Kind.TRANSFER) {
                 require(it.destination in accountIds && it.destination != it.account && it.category == null)
             } else {
@@ -211,7 +229,7 @@ data class Ledger(
         val totals = accounts.associate { it.id to it.opening }.toMutableMap()
         for (entry in entries) {
             if (entry.pending || entry.id == excludingId) continue
-            val change = if (entry.kind == Kind.INCOME) entry.amount else -entry.amount
+            val change = if (entry.kind == Kind.INCOME) entry.amount else -(entry.withdrawalPrincipal ?: entry.amount)
             totals[entry.account] = totals.getValue(entry.account) + change
             entry.destination?.let { totals[it] = totals.getValue(it) + entry.amount }
         }

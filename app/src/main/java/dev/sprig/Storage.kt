@@ -76,13 +76,14 @@ interface LedgerDao {
 
 @Database(
     entities = [Account::class, Category::class, Entry::class, Budget::class],
-    version = 7,
+    version = 8,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
-        AutoMigration(from = 6, to = 7)
+        AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8)
     ]
 )
 abstract class SprigDatabase : RoomDatabase() {
@@ -154,6 +155,11 @@ class LedgerStore(private val database: SprigDatabase) {
             is LedgerChange.SaveCategory -> saveCategories(listOf(change.category))
             is LedgerChange.SaveEntry -> {
                 require(change.entry.date.year in CALENDAR_YEARS)
+                change.newInvestment?.let { investment ->
+                    require(investment.isInvestment && investment.opening == 0L)
+                    require(change.entry.destination == investment.id && accounts().none { it.id == investment.id })
+                    saveAccounts(listOf(investment))
+                }
                 require(!involvesArchivedAccount(change.entry.id))
                 require(accounts().none { it.archived && change.entry.involves(it.id) })
                 saveEntries(listOf(change.entry))

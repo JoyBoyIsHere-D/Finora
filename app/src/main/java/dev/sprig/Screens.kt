@@ -170,6 +170,9 @@ fun LazyListScope.accounts(
         }
     }
     item {
+        InvestmentPanel(data, balances) { open(Editor.INVESTMENT, it.name) }
+    }
+    item {
         Panel {
             Heading("Categories", "Manage categories", manageCategories)
             val count = data.categories.size

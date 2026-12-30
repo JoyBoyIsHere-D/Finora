@@ -36,9 +36,9 @@ data class Preferences(
     val dateStyle: DateStyle = DateStyle.WRITTEN
 ) {
     fun startingAccount(data: Ledger): String =
-        data.accountsById[defaultAccount]?.takeIf { !it.isCard && !it.archived }?.id
+        data.accountsById[defaultAccount]?.takeIf { it.isStandard && !it.archived }?.id
             ?: data.entries.firstOrNull { entry ->
-                !entry.pending && data.accountsById[entry.account]?.let { !it.isCard && !it.archived } == true
+                !entry.pending && data.accountsById[entry.account]?.let { it.isStandard && !it.archived } == true
             }?.account
             ?: data.activeStandardAccounts.firstOrNull()?.id.orEmpty()
 }
