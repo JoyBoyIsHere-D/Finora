@@ -39,7 +39,7 @@ fun SpendingChart(spending: DailySpending) {
     val day = selected
     val label = if (day == null) "Total spent" else dates.format(start.plusDays(day.toLong()))
     val value = displayMoney(if (day == null) days.sum() else days[day])
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = DetailAccent
     val grid = MaterialTheme.colorScheme.outlineVariant
     val peak = days.max().coerceAtLeast(1L)
     val previous = if (day == null) days.lastIndex else day - 1

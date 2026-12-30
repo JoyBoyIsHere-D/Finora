@@ -84,7 +84,7 @@ internal fun ManageInvestmentsScreen(
                                         AccountType.STOCKS -> Icons.AutoMirrored.Rounded.ShowChart
                                         else -> Icons.Rounded.Layers
                                     }
-                                    BadgeIcon(Badge(icon, MaterialTheme.colorScheme.primary))
+                                    BadgeIcon(Badge(icon, DetailAccent))
                                     Spacer(Modifier.width(12.dp))
                                     Column {
                                         Text(investment.name, fontWeight = FontWeight.Medium)

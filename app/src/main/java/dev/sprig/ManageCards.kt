@@ -60,7 +60,7 @@ fun ManageCardsScreen(
             val due = LocalPreferences.current.dateStyle.format(card.nextDueDate(today))
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CreditCard, null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.CreditCard, null, tint = DetailAccent)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(card.name, style = MaterialTheme.typography.titleMedium)

@@ -16,7 +16,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,13 +32,13 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 
 @Composable
-fun SettingsHeader(back: () -> Unit) {
+fun SettingsHeader(title: String, back: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 6.dp, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        Text("Settings", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text(title, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -51,13 +50,11 @@ fun SettingsScreen(
     onImport: () -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
-    restoreAccount: (String) -> Unit,
-    showAccountHistory: (String) -> Unit
+    openArchive: () -> Unit
 ) {
     val prefs = LocalPreferences.current
     val accounts = data.activeStandardAccounts
     val archived = data.archivedStandardAccounts
-    var showArchived by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
@@ -110,23 +107,11 @@ fun SettingsScreen(
         }
         item {
             Group("Accounts") {
-                SettingRow(
+                Action(
                     Icons.Rounded.Archive, "Archived accounts",
                     if (archived.size == 1) "1 account" else "${archived.size} accounts",
-                    Modifier.clickable(role = Role.Button) { showArchived = !showArchived }
-                ) {
-                    val icon = if (showArchived) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore
-                    Icon(icon, if (showArchived) "Collapse" else "Expand", tint = Muted)
-                }
-            }
-        }
-        if (showArchived) {
-            if (archived.isEmpty()) item { Panel { Text("No archived accounts", color = Muted) } }
-            items(archived, key = { "archived-account-${it.id}" }) { account ->
-                Panel {
-                    Heading(account.name, "Restore") { restoreAccount(account.id) }
-                    TextButton(onClick = { showAccountHistory(account.id) }) { Text("View transactions") }
-                }
+                    openArchive
+                )
             }
         }
         item {
@@ -160,6 +145,35 @@ fun SettingsScreen(
 }
 
 @Composable
+fun ArchivedAccountsScreen(
+    modifier: Modifier,
+    accounts: List<Account>,
+    restoreAccount: (String) -> Unit,
+    showAccountHistory: (String) -> Unit
+) {
+    if (accounts.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("No archived accounts", color = Muted)
+        }
+        return
+    }
+    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+        items(accounts, key = { it.id }) { account ->
+            LabelAndValue(label = {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(account.name, style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { showAccountHistory(account.id) }, contentPadding = PaddingValues(0.dp)) {
+                        Text("View transactions")
+                    }
+                }
+            }) {
+                OutlinedButton(onClick = { restoreAccount(account.id) }) { Text("Restore") }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
@@ -167,7 +181,7 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     ) {
         Text(
             title, Modifier.padding(start = 18.dp, top = 8.dp, bottom = 5.dp),
-            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp
+            color = DetailAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp
         )
         content()
     }
@@ -281,10 +295,10 @@ private fun RowScope.ThemeTile(mode: ThemeMode, selected: Boolean, select: () ->
 private fun DrawScope.drawHills(dark: Boolean) {
     val w = size.width
     val h = size.height
-    val sky = if (dark) Color(0xFF102D31) else Color(0xFFC5EBDC)
+    val sky = if (dark) NightSky else Color(0xFFC5EBDC)
     drawRect(sky)
     val x = if (dark) .74f else .26f
-    drawCircle(if (dark) Color(0xFFDBF9DF) else Color(0xFFFFD275), h * .15f, Offset(w * x, h * .31f))
+    drawCircle(if (dark) Moonlight else Color(0xFFFFD275), h * .15f, Offset(w * x, h * .31f))
     if (dark) {
         drawCircle(sky, h * .14f, Offset(w * x + h * .065f, h * .25f))
         drawCircle(Color.White, 1.dp.toPx(), Offset(w * .56f, h * .21f))
@@ -297,7 +311,7 @@ private fun DrawScope.drawHills(dark: Boolean) {
         lineTo(0f, h)
         close()
     }
-    drawPath(far, if (dark) Color(0xFF2B7166) else Color(0xFF75B899))
+    drawPath(far, if (dark) DistantHills else Color(0xFF75B899))
     val near = Path().apply {
         moveTo(0f, h * .90f)
         cubicTo(w * .36f, h * .95f, w * .6f, h * .47f, w, h * .76f)
@@ -305,5 +319,5 @@ private fun DrawScope.drawHills(dark: Boolean) {
         lineTo(0f, h)
         close()
     }
-    drawPath(near, if (dark) Color(0xFF124B3B) else Color(0xFF278569))
+    drawPath(near, if (dark) NearHills else Color(0xFF278569))
 }

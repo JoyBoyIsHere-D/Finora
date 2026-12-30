@@ -54,7 +54,7 @@ fun EntryRow(entry: Entry, data: Ledger, edit: (String) -> Unit, showDate: Boole
     ) {
         val (prefix, color) = when (entry.kind) {
             Kind.INCOME -> "+" to Positive
-            Kind.EXPENSE -> "−" to MaterialTheme.colorScheme.onSurface
+            Kind.EXPENSE -> "−" to Negative
             Kind.TRANSFER -> "" to Muted
         }
         Text(prefix + displayMoney(entry.amount), color = color, fontWeight = FontWeight.SemiBold)
@@ -149,13 +149,13 @@ fun LazyListScope.history(data: Ledger, summary: Summary, filter: HistoryFilter,
         item(key = "activity-day-$date") {
             Text(
                 LocalPreferences.current.dateStyle.format(date),
-                modifier = Modifier.padding(horizontal = 6.dp).semantics { heading() },
+                modifier = Modifier.padding(top = 10.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleSmall,
                 color = Muted
             )
         }
         items(entries, key = { "activity-entry-${it.id}" }) { entry ->
-            Panel { EntryRow(entry, data, edit, showDate = false) }
+            EntryRow(entry, data, edit, showDate = false)
         }
     }
 }
@@ -163,7 +163,7 @@ fun LazyListScope.history(data: Ledger, summary: Summary, filter: HistoryFilter,
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Filters(data: Ledger, filter: HistoryFilter, totals: Summary) = with(filter) {
-    Panel {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Search transactions") }, singleLine = true,
@@ -242,7 +242,7 @@ fun BudgetLine(progress: BudgetProgress, categoriesById: Map<String, Category>, 
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val badge = category?.takeIf { budget.categoryMode == BudgetCategoryMode.INCLUDE }?.badge()
-                ?: Badge(Icons.Rounded.AccountBalanceWallet, MaterialTheme.colorScheme.primary)
+                ?: Badge(Icons.Rounded.AccountBalanceWallet, DetailAccent)
             BadgeIcon(badge)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(budget.name, style = typography.titleMedium, fontWeight = FontWeight.SemiBold)

@@ -1,9 +1,12 @@
 package dev.sprig
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -18,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -80,7 +84,7 @@ fun LazyListScope.budgets(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    BadgeIcon(Badge(Icons.Rounded.DonutLarge, MaterialTheme.colorScheme.primary))
+                    BadgeIcon(Badge(Icons.Rounded.DonutLarge, DetailAccent))
                     Text(
                         if (data.budgets.isEmpty()) "Set your first budget" else "No budgets this month",
                         style = MaterialTheme.typography.titleLarge,
@@ -130,7 +134,7 @@ fun LazyListScope.accounts(
             if (data.activeStandardAccounts.isEmpty()) Text("No active accounts", color = Muted)
             data.activeStandardAccounts.forEach { account ->
                 DetailRow(
-                    Badge(Icons.Rounded.AccountBalanceWallet, MaterialTheme.colorScheme.primary),
+                    Badge(Icons.Rounded.AccountBalanceWallet, DetailAccent),
                     account.name, "Opening " + displayMoney(account.opening),
                     { open(Editor.ACCOUNT, account.id) }
                 ) { Text(displayMoney(balances.getValue(account.id)), fontWeight = FontWeight.SemiBold) }
@@ -154,7 +158,7 @@ fun LazyListScope.accounts(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    BadgeIcon(Badge(Icons.Rounded.CreditCard, MaterialTheme.colorScheme.primary))
+                    BadgeIcon(Badge(Icons.Rounded.CreditCard, DetailAccent))
                     LabelAndValue(label = {
                         Column {
                             Text(card.name, fontWeight = FontWeight.Medium)
@@ -184,19 +188,33 @@ fun LazyListScope.accounts(
 
 @Composable
 fun ManageCategoriesScreen(data: Ledger, modifier: Modifier, edit: (String) -> Unit) {
-    LazyColumn(
-        modifier,
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    LazyColumn(modifier.background(MaterialTheme.colorScheme.surface)) {
         if (data.categories.isEmpty()) {
-            item { Panel { Text("No categories", color = Muted) } }
+            item { Text("No categories", Modifier.padding(18.dp), color = Muted) }
         }
-        items(data.categories, key = { it.id }) { category ->
-            Panel {
-                DetailRow(category.badge(), category.name, data.categoryUsage(category).label, { edit(category.id) }) {
-                    Icon(Icons.Rounded.ChevronRight, null, tint = Muted)
+        itemsIndexed(data.categories, key = { _, category -> category.id }) { index, category ->
+            if (index > 0) {
+                HorizontalDivider(
+                    Modifier.padding(start = 72.dp, end = 18.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Edit category") { edit(category.id) }
+                    .padding(horizontal = 18.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                BadgeIcon(category.badge())
+                Box(Modifier.weight(1f)) {
+                    LabelAndValue(label = {
+                        Text(category.name, fontWeight = FontWeight.Medium)
+                    }) {
+                        Text(data.categoryUsage(category).label, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
+                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = Muted)
             }
         }
     }

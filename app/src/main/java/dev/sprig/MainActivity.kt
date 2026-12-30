@@ -95,7 +95,8 @@ private enum class ActivityOrigin(val tab: Tab) {
 }
 
 enum class Editor {
-    ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CARD, PAY_CARD, INVESTMENT, INVESTMENT_TRANSFER, SCHEDULE, CATEGORY, SETTINGS
+    ENTRY, BUDGET, BUDGET_MANAGER, ACCOUNT, CARD, PAY_CARD, INVESTMENT, INVESTMENT_TRANSFER, SCHEDULE, CATEGORY,
+    SETTINGS, ARCHIVED_ACCOUNTS
 }
 
 @Composable
@@ -162,7 +163,7 @@ private fun Finora(model: TrackerModel) {
         archiveReturnTab?.let { previous ->
             tab = previous
             archiveReturnTab = null
-            editor = Editor.SETTINGS
+            editor = Editor.ARCHIVED_ACCOUNTS
             return
         }
         managingCards = origin == ActivityOrigin.CARDS
@@ -189,14 +190,19 @@ private fun Finora(model: TrackerModel) {
         if (model.editStatus.value == EditStatus.IDLE) editor = null
     }
 
+    val archiveOpen = editor == Editor.ARCHIVED_ACCOUNTS
+    val settingsOpen = editor == Editor.SETTINGS || archiveOpen
+    fun backFromSettings() {
+        if (model.editStatus.value != EditStatus.IDLE) return
+        editor = if (editor == Editor.ARCHIVED_ACCOUNTS) Editor.SETTINGS else null
+    }
     LaunchedEffect(editStatus) {
         if (editStatus == EditStatus.SAVED) {
-            if (editor != Editor.SETTINGS) editor = null
+            if (!settingsOpen) editor = null
             model.acknowledgeEdit()
         }
     }
 
-    val settingsOpen = editor == Editor.SETTINGS
     val pagerVisible = ledger != null && tab != Tab.ACCOUNTS && !settingsOpen
     LaunchedEffect(currentMonth, pagerVisible) {
         if (!pagerVisible) return@LaunchedEffect
@@ -205,7 +211,7 @@ private fun Finora(model: TrackerModel) {
         if (target != pager.currentPage) pager.scrollToPage(target)
         lastCurrentPage = current
     }
-    BackHandler(settingsOpen) { close() }
+    BackHandler(settingsOpen) { backFromSettings() }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -221,7 +227,7 @@ private fun Finora(model: TrackerModel) {
             else if (managingCategories) ManagementHeader(
                 "Categories", "Add category", { managingCategories = false }
             ) { open(Editor.CATEGORY) }
-            else if (settingsOpen) SettingsHeader(::close)
+            else if (settingsOpen) SettingsHeader(if (archiveOpen) "Archived accounts" else "Settings", ::backFromSettings)
             else Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 10.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -252,14 +258,14 @@ private fun Finora(model: TrackerModel) {
                     } else {
                         IconButton(onClick = { managingRecurring = true }, enabled = ledger != null && !busy) {
                             BadgedBox(badge = { if (count > 0) Badge { Text(count.toString()) } }) {
-                                Icon(Icons.Rounded.Repeat, "Recurring transactions, $count pending", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Repeat, "Recurring transactions, $count pending", tint = DetailAccent)
                             }
                         }
                     }
                 }
                 if (archiveReturnTab == null) {
                     IconButton(onClick = { open(Editor.SETTINGS) }) {
-                        Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Rounded.Settings, "Settings", tint = DetailAccent)
                     }
                 }
             }
@@ -358,7 +364,11 @@ private fun Finora(model: TrackerModel) {
                     val budgetProgress = if (tab == Tab.BUDGETS || (tab == Tab.HOME && preferences.showBudget)) {
                         remember(data, month, today) { data.budgetProgress(month, today) }
                     } else emptyList()
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = spacing) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = contentPadding,
+                        verticalArrangement = if (tab == Tab.HISTORY) Arrangement.spacedBy(6.dp) else spacing
+                    ) {
                         item {
                             MonthSelector(month, currentMonth) { target ->
                                 scope.launch { pager.animateScrollToPage(target.pageIndex()) }
@@ -416,6 +426,13 @@ private fun Finora(model: TrackerModel) {
                     },
                     onBackup = { backup.launch("$appName-$today.json") },
                     onRestore = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    openArchive = { open(Editor.ARCHIVED_ACCOUNTS) }
+                )
+            }
+            Editor.ARCHIVED_ACCOUNTS -> screenState.SaveableStateProvider("archivedAccounts") {
+                ArchivedAccountsScreen(
+                    modifier = content,
+                    accounts = data.archivedStandardAccounts,
                     restoreAccount = { save(LedgerChange.RestoreAccount(it)) },
                     showAccountHistory = { id ->
                         archivedAccountFilter.reset(selectedAccount = id)

@@ -31,7 +31,10 @@ import androidx.compose.ui.unit.sp
 
 private val Pine = Color(0xFF114E42)
 private val Mint = Color(0xFFBFEF9D)
-private val NightPine = Color(0xFF113F36)
+internal val NightSky = Color(0xFF253047)
+internal val Moonlight = Color(0xFFFFE3AE)
+internal val DistantHills = Color(0xFF536B93)
+internal val NearHills = Color(0xFF35496B)
 
 val FinoraLight = lightColorScheme(
     primary = Pine, onPrimary = Color.White, primaryContainer = Mint, onPrimaryContainer = Pine,
@@ -47,23 +50,34 @@ val FinoraLight = lightColorScheme(
 )
 
 val FinoraDark = darkColorScheme(
-    primary = Color(0xFF91E4C2), onPrimary = Color(0xFF063B2D),
-    primaryContainer = Color(0xFF245746), onPrimaryContainer = Color(0xFFC5F6DC),
-    secondary = Color(0xFF7EDDB3), onSecondary = Color(0xFF003826),
-    secondaryContainer = Color(0xFF235041), onSecondaryContainer = Color(0xFFBCF4D8),
-    background = Color(0xFF0C1412), onBackground = Color(0xFFE8F1EC),
-    surface = Color(0xFF17221F), onSurface = Color(0xFFE8F1EC),
-    surfaceContainerLowest = Color(0xFF09110F), surfaceContainerLow = Color(0xFF15201D),
-    surfaceContainer = Color(0xFF1B2925), surfaceContainerHigh = Color(0xFF21322C),
-    surfaceContainerHighest = Color(0xFF2A3D36),
-    surfaceVariant = Color(0xFF31433C), onSurfaceVariant = Color(0xFFA9BDB3),
-    outline = Color(0xFF81998E), outlineVariant = Color(0xFF384D44),
-    inverseSurface = Color(0xFFDCEBE3), inverseOnSurface = Color(0xFF13251E),
-    inversePrimary = Pine, error = Color(0xFFFFAB99), onError = Color(0xFF601707)
+    primary = Color(0xFF89D6B2), onPrimary = Color(0xFF0D3528),
+    primaryContainer = Color(0xFF25483E), onPrimaryContainer = Color(0xFFC0EBD7),
+    secondary = Color(0xFFA6BFEA), onSecondary = Color(0xFF162E50),
+    secondaryContainer = Color(0xFF35445B), onSecondaryContainer = Color(0xFFDCE8FF),
+    tertiary = Moonlight, onTertiary = Color(0xFF422D0C),
+    tertiaryContainer = Color(0xFF594222), onTertiaryContainer = Color(0xFFFFE6BD),
+    background = Color(0xFF111318), onBackground = Color(0xFFE8EAF0),
+    surface = Color(0xFF1C2027), onSurface = Color(0xFFE8EAF0),
+    surfaceDim = Color(0xFF15181E), surfaceBright = Color(0xFF383E49),
+    surfaceContainerLowest = Color(0xFF0D0F13), surfaceContainerLow = Color(0xFF191D24),
+    surfaceContainer = Color(0xFF222730), surfaceContainerHigh = Color(0xFF2B313C),
+    surfaceContainerHighest = Color(0xFF353C48), surfaceTint = Color(0xFFA6BFEA),
+    surfaceVariant = Color(0xFF353C48), onSurfaceVariant = Color(0xFFADB5C3),
+    outline = Color(0xFF8892A2), outlineVariant = Color(0xFF404753),
+    inverseSurface = Color(0xFFE3E6ED), inverseOnSurface = Color(0xFF1B2028),
+    inversePrimary = Pine, error = Color(0xFFFFA398), onError = Color(0xFF551912)
 )
 
+internal val DetailAccent: Color
+    @Composable get() = if (isSystemInDarkTheme()) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+
+private val BalanceLabel: Color
+    @Composable get() = if (isSystemInDarkTheme()) Color(0xFFCAD4E6) else Color(0xFFCBE4DA)
+
 val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-val Positive: Color @Composable get() = MaterialTheme.colorScheme.secondary
+val Positive: Color
+    @Composable get() = if (isSystemInDarkTheme()) Color(0xFF79D8A7) else MaterialTheme.colorScheme.secondary
+val Negative: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFFFF8585) else Color(0xFFC62828)
 val Coral: Color @Composable get() = MaterialTheme.colorScheme.error
 
 data class Badge(val icon: ImageVector, val color: Color, val emoji: String? = null)
@@ -208,12 +222,12 @@ fun DetailRow(
 @Composable
 fun BalanceCard(balances: HomeBalances, summary: Summary) {
     val dark = isSystemInDarkTheme()
-    val background = if (dark) NightPine else Pine
+    val background = if (dark) NightSky else Pine
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(background)) {
         Landscape(Modifier.align(Alignment.TopEnd).size(146.dp, 112.dp), dark)
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Total balance", color = Color(0xFFCBE4DA), fontSize = 14.sp)
+                Text("Total balance", color = BalanceLabel, fontSize = 14.sp)
                 if (balances.isNegative) {
                     Icon(
                         Icons.Rounded.Flag, "Negative cash and bank balance",
@@ -251,7 +265,7 @@ fun BalanceCard(balances: HomeBalances, summary: Summary) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    FlowTotal("Income", income, Icons.Rounded.SouthWest, Mint, cell)
+                    FlowTotal("Income", income, Icons.Rounded.SouthWest, if (dark) Positive else Mint, cell)
                     FlowTotal("Spent", spent, Icons.Rounded.NorthEast, Color(0xFFFFB694), cell)
                 }
             }
@@ -264,7 +278,7 @@ private fun FlowTotal(label: String, total: String, icon: ImageVector, tint: Col
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
-            Text(label, color = Color(0xFFCBE4DA), fontSize = 13.sp, modifier = Modifier.padding(start = 5.dp))
+            Text(label, color = BalanceLabel, fontSize = 13.sp, modifier = Modifier.padding(start = 5.dp))
         }
         Text(total, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
     }
@@ -275,28 +289,28 @@ private fun Landscape(modifier: Modifier, dark: Boolean) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val sky = if (dark) NightPine else Pine
-        drawCircle(Mint, w * .115f, Offset(w * .70f, h * .35f))
+        val sky = if (dark) NightSky else Pine
+        drawCircle(if (dark) Moonlight else Mint, w * .115f, Offset(w * .70f, h * .35f))
         if (dark) {
             drawCircle(sky, w * .105f, Offset(w * .75f, h * .30f))
-            drawCircle(Mint, 1.4.dp.toPx(), Offset(w * .38f, h * .45f))
-            drawCircle(Mint, 1.dp.toPx(), Offset(w * .53f, h * .22f))
-            drawCircle(Mint, 1.dp.toPx(), Offset(w * .9f, h * .19f))
+            drawCircle(Moonlight, 1.4.dp.toPx(), Offset(w * .38f, h * .45f))
+            drawCircle(Moonlight, 1.dp.toPx(), Offset(w * .53f, h * .22f))
+            drawCircle(Moonlight, 1.dp.toPx(), Offset(w * .9f, h * .19f))
         }
-        fun hill(start: Float, end: Float, peak: Float, shade: Long) {
+        fun hill(start: Float, end: Float, peak: Float, shade: Color) {
             val path = Path().apply {
                 moveTo(w * start, h)
                 cubicTo(w * .55f, h * .9f, w * .80f, peak * h, w, end * h)
                 lineTo(w, h)
                 close()
             }
-            drawPath(path, Color(shade))
+            drawPath(path, shade)
         }
-        hill(.02f, .40f, .35f, 0xFF39836B)
-        hill(.22f, .74f, .49f, 0xFF236857)
+        hill(.02f, .40f, .35f, if (dark) DistantHills else Color(0xFF39836B))
+        hill(.22f, .74f, .49f, if (dark) NearHills else Color(0xFF236857))
         for ((x, y) in listOf(.72f to .57f, .81f to .48f, .89f to .60f)) {
             drawOval(sky, Offset(w * x, h * y), Size(.055f * w, .35f * h))
         }
-        hill(.33f, .82f, .76f, 0xFF155747)
+        hill(.33f, .82f, .76f, if (dark) Color(0xFF2B3C59) else Color(0xFF155747))
     }
 }
