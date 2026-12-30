@@ -103,9 +103,14 @@ fun LazyListScope.budgets(
                 }
             }
         } else {
-            PickerRow { cell ->
-                Button(onClick = { editBudget(null) }, modifier = cell) { Text("Add budget") }
-                OutlinedButton(onClick = manageBudgets, modifier = cell) { Text("Manage budgets") }
+            val padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+            ActionPair {
+                Button(onClick = { editBudget(null) }, contentPadding = padding) {
+                    Text("Add budget", textAlign = TextAlign.Center)
+                }
+                OutlinedButton(onClick = manageBudgets, contentPadding = padding) {
+                    Text("Manage budgets", textAlign = TextAlign.Center)
+                }
             }
         }
     }

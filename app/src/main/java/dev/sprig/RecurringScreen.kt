@@ -115,9 +115,11 @@ internal fun RecurringScreen(data: Ledger, modifier: Modifier, open: (Editor, St
                 if (rule.note.isNotBlank()) Text(rule.note)
                 Text("${rule.frequency.label} · Next ${dates.format(rule.nextDate)}")
                 rule.endDay?.let { Text("Ends ${dates.format(LocalDate.ofEpochDay(it))}", color = Muted) }
-                PickerRow { cell ->
-                    OutlinedButton({ open(Editor.SCHEDULE, rule.id) }, cell) { Text("Edit schedule") }
-                    TextButton({ stopping = rule.id }, cell) { Text("Stop repeating", color = Coral) }
+                ActionPair {
+                    OutlinedButton({ open(Editor.SCHEDULE, rule.id) }, contentPadding = PaddingValues(10.dp)) {
+                        Text("Edit schedule")
+                    }
+                    TextButton({ stopping = rule.id }) { Text("Stop repeating", color = Coral) }
                 }
             }
         }

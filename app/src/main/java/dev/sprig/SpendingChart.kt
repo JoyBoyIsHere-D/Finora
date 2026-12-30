@@ -39,7 +39,8 @@ fun SpendingChart(spending: DailySpending) {
     val day = selected
     val label = if (day == null) "Total spent" else dates.format(start.plusDays(day.toLong()))
     val value = displayMoney(if (day == null) days.sum() else days[day])
-    val accent = DetailAccent
+    val accent = MaterialTheme.colorScheme.primary
+    val selectedBar = DetailAccent
     val grid = MaterialTheme.colorScheme.outlineVariant
     val peak = days.max().coerceAtLeast(1L)
     val previous = if (day == null) days.lastIndex else day - 1
@@ -92,7 +93,7 @@ fun SpendingChart(spending: DailySpending) {
             days.forEachIndexed { index, amount ->
                 val height = (size.height * amount / peak).coerceAtLeast(3.dp.toPx())
                 val tint = when {
-                    index == day -> accent
+                    index == day -> selectedBar
                     amount == 0L -> grid
                     day != null -> accent.copy(alpha = .35f)
                     else -> accent.copy(alpha = .82f)

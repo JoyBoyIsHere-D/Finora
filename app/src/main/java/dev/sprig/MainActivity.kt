@@ -75,7 +75,10 @@ class MainActivity : ComponentActivity() {
                 LocalConfiguration provides themedConfiguration,
                 LocalPreferences provides preferences
             ) {
-                MaterialTheme(colorScheme = if (dark) FinoraDark else FinoraLight) {
+                MaterialTheme(
+                    colorScheme = if (dark) FinoraDark else FinoraLight,
+                    typography = FinoraTypography
+                ) {
                     Finora(tracker)
                 }
             }

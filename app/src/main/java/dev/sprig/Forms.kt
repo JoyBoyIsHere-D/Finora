@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -60,6 +61,27 @@ internal fun PickerRow(content: @Composable (Modifier) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { content(Modifier.fillMaxWidth()) }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { content(Modifier.weight(1f)) }
+        }
+    }
+}
+
+// Keep paired actions equally wide and stack them before either label wraps.
+@Composable
+internal fun ActionPair(content: @Composable () -> Unit) {
+    Layout(content = content, modifier = Modifier.fillMaxWidth()) { children, constraints ->
+        val gap = 10.dp.roundToPx()
+        val width = constraints.maxWidth
+        val half = (width - gap) / 2
+        val stacked = children.any { it.maxIntrinsicWidth(constraints.maxHeight) > half }
+        val cellWidth = if (stacked) width else half
+        val (first, second) = children.map {
+            it.measure(constraints.copy(minWidth = cellWidth, maxWidth = cellWidth))
+        }
+        val height = if (stacked) first.height + gap + second.height else maxOf(first.height, second.height)
+        layout(width, height) {
+            first.placeRelative(0, 0)
+            if (stacked) second.placeRelative(0, first.height + gap)
+            else second.placeRelative(width - cellWidth, 0)
         }
     }
 }
